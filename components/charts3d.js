@@ -45,6 +45,73 @@ function fmtDateLabel(ts, interval) {
   return d.toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
+function isEnglishCanvas() {
+  return typeof document !== 'undefined' && document.documentElement.getAttribute('data-kr-lang') === 'en';
+}
+
+const CANVAS_EXACT_PL_EN = {
+  'Strefa 3D priorytetu: silny sygnał + wysoka amplituda': '3D Priority Zone: strong signal + high amplitude',
+  'Indeks trendu, historii i wiadomości (0–100 pkt)': 'Trend, History & News Index (0–100 pts)',
+  'Prognozowana amplituda w górę (%)': 'Projected Upward Amplitude (%)',
+  '#1 (największa kap.)': '#1 (largest cap)',
+  '#100 na liście kapitalizacji': '#100 on market-cap list',
+  'Ostatnie 7 dni (zsynchronizowana oś ze wskaźnikami poniżej)': 'Last 7 days (X-axis synced with indicators below)',
+  'Prognoza 3D': '3D Forecast',
+  'Wsparcie': 'Support',
+  'Opór': 'Resistance',
+  'WYDARZENIE / FED FOMC': 'EVENT / FED FOMC',
+  'Wyj. 44': 'Exit 44',
+  '+pęd': '+mom',
+  '−pęd': '−mom',
+  'Brak ukończonych fal wzrostowych > +7% w tym oknie historii.': 'No completed upward waves > +7% in this historical window.',
+  'Pobieranie zsynchronizowanych sesji S&P 500 vs Bitcoin (BTC)…': 'Fetching synchronized S&P 500 vs Bitcoin (BTC) sessions…',
+  'Dziś': 'Today',
+  '↗ Dyw. RSI ↑': '↗ RSI Div ↑',
+  '↘ Dyw. RSI ↓': '↘ RSI Div ↓',
+  '↗ Dyw. MACD ↑': '↗ MACD Div ↑',
+  '↘ Dyw. MACD ↓': '↘ MACD Div ↓',
+  'Przysp. ▲': 'Accel ▲',
+  'Spowol. ▼': 'Decel ▼',
+  '■ Przysp. wzrostu': '■ Up Accel',
+  '■ Spowoln. wzrostu': '■ Up Decel',
+  '■ Przysp. spadku': '■ Down Accel',
+  '■ Spowoln. spadku': '■ Down Decel',
+  '■ Hamowanie spadku': '■ Down Brake',
+  'indeks newsów': 'news index',
+  'Historia': 'History',
+  'Trend': 'Trend',
+  'Wolumen': 'Volume',
+  'Wiadomości': 'News',
+  'Pozytywne': 'Positive',
+  'Neutralne': 'Neutral',
+  'Ostrzeżenia': 'Warnings'
+};
+
+function translateCanvasText(raw) {
+  if (!isEnglishCanvas() || raw == null) return raw;
+  const s = String(raw);
+  if (CANVAS_EXACT_PL_EN[s]) return CANVAS_EXACT_PL_EN[s];
+  return s
+    .replace(/^Potencjał 3D do \+/i, '3D upside to +')
+    .replace(/^Próg minimum: (\d+)% \(3 dni z rzędu odblokowują Top 8\)$/i, 'Min threshold: $1% (3 straight days unlock Top 8)')
+    .replace(/^↘ Trend 7d: NEGATYWNY/i, '↘ 7d Trend: NEGATIVE')
+    .replace(/^↗ Trend 7d: POZYTYWNY/i, '↗ 7d Trend: POSITIVE')
+    .replace(/^→ Trend 7d: STABILNY/i, '→ 7d Trend: STABLE')
+    .replace(/^Trend 7d: NEGATYWNY/i, '7d Trend: NEGATIVE')
+    .replace(/^Trend 7d: POZYTYWNY/i, '7d Trend: POSITIVE')
+    .replace(/^Średnia fala:/i, 'Avg wave:')
+    .replace(/^Korelacja 30d/i, '30d Correlation')
+    .replace(/^Cykl (\d+)$/i, 'Cycle $1')
+    .replace(/^(\d+) akt\.$/i, '$1 assets')
+    .replace(/^(\d+) pkt$/i, '$1 pts')
+    .replace(/^Popyt/i, 'Demand')
+    .replace(/^Podaż/i, 'Supply')
+    .replace(/^Wsparcie/i, 'Support')
+    .replace(/^Opór/i, 'Resistance')
+    .replace(/^Dyw\. /i, 'Div. ')
+    .replace(/wspiera krypto/gi, 'supports crypto');
+}
+
 function setupHiDPI(canvas) {
   if (!canvas) return null;
   const rect = canvas.getBoundingClientRect();
@@ -55,6 +122,16 @@ function setupHiDPI(canvas) {
   canvas.width = Math.floor(width * dpr);
   canvas.height = Math.floor(height * dpr);
   const ctx = canvas.getContext('2d');
+  if (!ctx.__krLangWrapped) {
+    const origFillText = ctx.fillText.bind(ctx);
+    const origMeasureText = ctx.measureText.bind(ctx);
+    ctx.fillText = (text, x, y, maxWidth) => {
+      const t = translateCanvasText(text);
+      return maxWidth !== undefined ? origFillText(t, x, y, maxWidth) : origFillText(t, x, y);
+    };
+    ctx.measureText = (text) => origMeasureText(translateCanvasText(text));
+    ctx.__krLangWrapped = true;
+  }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
   return { ctx, width, height };

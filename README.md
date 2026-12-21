@@ -35,7 +35,14 @@ npm run ai-worker
 - **5 legalnych giełd MiCA:** bezpieczne szyfrowane połączenie Read-Only API (`AES-256-GCM`, `HttpOnly` cookie) oraz tryb portfela demo.
 - **Gotowość pod Vercel:** skonfigurowane `vercel.json` (region UE `fra1`, Vercel Cron `0 */6 * * *` → `/api/cron/snapshot`) oraz `.env.example`.
 
-## Konfiguracja zmiennych środowiskowych
-Skopiuj `.env.example` do `.env.local` i uzupełnij opcjonalne klucze (`RESEND_API_KEY` do wysyłki prawdziwych e-maili, `GEMINI_API_KEY` do pracy z `gemini-2.5-flash` na Vercel, `KV_REST_API_URL`/`KV_REST_API_TOKEN` dla trwałej bazy w chmurze).
+## Konfiguracja darmowego AI w chmurze (dla innych urządzeń i Vercel)
+Skopiuj `.env.example` do `.env.local` (lub dodaj zmienne w Vercel → *Environment Variables*). Aplikacja automatycznie wykrywa dowolny z poniższych bezpłatnych kluczy API (bez karty płatniczej):
+- **Google Gemini Free Tier:** ustaw `GEMINI_API_KEY` (klucz z `https://aistudio.google.com/apikey`, model `gemini-2.5-flash`).
+- **Groq Cloud Free Tier:** ustaw `GROQ_API_KEY` (klucz z `https://console.groq.com/keys`, model `llama-3.3-70b-versatile`).
+- **OpenRouter Free:** ustaw `OPENROUTER_API_KEY` (klucz z `https://openrouter.ai/keys`, model `meta-llama/llama-3.3-70b-instruct:free`).
+- **Lokalne AI (Ollama):** bez kluczy chmurowych — zainstaluj `ollama` i uruchom `ollama pull llama3.1:8b`.
+- **Tryb bez konfiguracji:** bez żadnego klucza i bez Ollamy nadal działa pełny wbudowany silnik ilościowy.
+
+Dodatkowe opcjonalne zmienne: `RESEND_API_KEY` (wysyłka e-maili), `KV_REST_API_URL`/`KV_REST_API_TOKEN` (trwała baza migawek w chmurze).
 
 *Informacja o ryzyku: dane, wskaźniki i prognozy mają charakter wyłącznie analityczno-informacyjny i nie stanowią porady inwestycyjnej.*

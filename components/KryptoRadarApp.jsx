@@ -1170,7 +1170,8 @@ export default function KryptoRadarApp() {
     pendingPoints,
     handleCanvasPointClick,
     channel321,
-    channelEc
+    channelEc,
+    lang
   ]);
 
   // Izolowane odświeżanie wyłącznie celownika (zero przerysowań ciężkich wykresów 3D podczas ruchu myszą!)
@@ -1192,7 +1193,7 @@ export default function KryptoRadarApp() {
       drawMacd3D(quickMacdRef.current, mi.macd, mi.signal, mi.histogram, sharedOpts);
       drawMovingAverages3D(quickMaRef.current, mi.prices, mi.ema9, mi.ema21, mi.ema50, sharedOpts);
     }
-  }, [quickHoverIdx, activeTab, selectedCoin]);
+  }, [quickHoverIdx, activeTab, selectedCoin, lang]);
 
   useEffect(() => {
     if (activeTab !== 'detail' || !detail) return;
@@ -1255,7 +1256,8 @@ export default function KryptoRadarApp() {
     activeTool,
     currentCoinDrawings,
     pendingPoints,
-    handleCanvasPointClick
+    handleCanvasPointClick,
+    lang
   ]);
 
   useEffect(() => {
