@@ -1,14 +1,28 @@
+import Script from 'next/script';
 import './globals.css';
+
+export const viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 5,
+  viewportFit: 'cover',
+  themeColor: '#020305'
+};
 
 export const metadata = {
   title: 'KryptoRadar PL — Analiza 3D Top 100, Historia, Wiadomości i 5 Giełd MiCA',
   description:
-    'Aplikacja Next.js gotowa na Vercel: analiza 100 największych kryptowalut, danych historycznych, bieżących wiadomości i 5 największych legalnych giełd MiCA z wykresami 3D i paralaksą.'
+    'Aplikacja Next.js gotowa na Vercel (desktop i mobile): analiza 100 największych kryptowalut, danych historycznych, dywergencji RSI/MACD, wiadomości i 5 legalnych giełd MiCA z wykresami 3D i przyciskami CNC.',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'KryptoRadar PL'
+  }
 };
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="pl">
+    <html lang="pl" data-kr-rim="on">
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
@@ -17,7 +31,10 @@ export default function RootLayout({ children }) {
           href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap"
         />
       </head>
-      <body>{children}</body>
+      <body>
+        {children}
+        <Script src="/kr-haptic-sound.js" strategy="afterInteractive" />
+      </body>
     </html>
   );
 }

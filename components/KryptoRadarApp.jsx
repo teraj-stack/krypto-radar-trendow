@@ -4158,7 +4158,7 @@ export default function KryptoRadarApp() {
                   <input
                     type="url"
                     className="text-input"
-                    style={{ flex: 1, minWidth: 220 }}
+                    style={{ flex: '1 1 200px', minWidth: 0, width: '100%' }}
                     placeholder="Opcjonalny HTTPS Webhook (Discord / n8n / Zapier) — na Vercel też Telegram ENV"
                     value={webhookUrl}
                     onChange={(e) => setWebhookUrl(e.target.value)}
@@ -4844,11 +4844,11 @@ export default function KryptoRadarApp() {
                         </button>
                       ))}
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div className="c321-search-wrap" style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '1 1 220px', minWidth: 0, maxWidth: '100%' }}>
                       <input
                         type="search"
                         className="text-input"
-                        style={{ minWidth: 260 }}
+                        style={{ minWidth: 0, width: '100%' }}
                         placeholder={chPlaceholder}
                         value={chQuery}
                         onChange={(e) => setChQuery(e.target.value)}
@@ -5132,7 +5132,7 @@ export default function KryptoRadarApp() {
                   placeholder="Podświetl ticker (np. TAO, SOL, ETH)…"
                   value={scatterHighlight}
                   onChange={(e) => setScatterHighlight(e.target.value)}
-                  style={{ width: 220 }}
+                  style={{ width: 'min(220px, 100%)', minWidth: 0 }}
                 />
                 <div className="segmented" role="group" aria-label="Zakres mapy">
                   {[

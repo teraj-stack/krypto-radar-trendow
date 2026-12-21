@@ -657,11 +657,23 @@ export function drawMarketCap3DChart(canvas, topByCap, top8List, onSelect) {
 export const QUICK_PAD = { top: 22, right: 76, bottom: 28, left: 16 };
 export const DETAIL_PAD = { top: 28, right: 86, bottom: 34, left: 18 };
 
+function getResponsivePad(basePad, width) {
+  if (width < 520) {
+    return {
+      top: basePad.top,
+      bottom: basePad.bottom,
+      left: Math.min(basePad.left, 10),
+      right: Math.min(basePad.right, 62)
+    };
+  }
+  return basePad;
+}
+
 export function drawQuickForecast3D(canvas, coin, hoverIdx = null, onHoverIdx = null) {
   const setup = setupHiDPI(canvas);
   if (!setup || !coin?.sparkline?.length) return;
   const { ctx, width, height } = setup;
-  const pad = QUICK_PAD;
+  const pad = getResponsivePad(QUICK_PAD, width);
   const pw = width - pad.left - pad.right;
   const ph = height - pad.top - pad.bottom;
 
@@ -834,14 +846,22 @@ export function drawQuickForecast3D(canvas, coin, hoverIdx = null, onHoverIdx = 
   }
 
   if (onHoverIdx) {
-    canvas.onmousemove = (e) => {
+    const updateIdxAtX = (clientX) => {
       const rect = canvas.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
+      const mx = clientX - rect.left;
       if (mx < pad.left || mx > pad.left + pw) return onHoverIdx(null);
       const idx = Math.floor(((mx - pad.left) / pw) * totalSlots);
       onHoverIdx(idx >= 0 && idx < hist.length ? idx : null);
     };
+    canvas.onmousemove = (e) => updateIdxAtX(e.clientX);
     canvas.onmouseleave = () => onHoverIdx(null);
+    canvas.ontouchstart = (e) => {
+      if (e.touches?.[0]) updateIdxAtX(e.touches[0].clientX);
+    };
+    canvas.ontouchmove = (e) => {
+      if (e.touches?.[0]) updateIdxAtX(e.touches[0].clientX);
+    };
+    canvas.ontouchend = () => onHoverIdx(null);
   }
 }
 
@@ -862,7 +882,7 @@ export function drawPriceProfile3DChart(
   const setup = setupHiDPI(priceCanvas);
   if (!setup || !detail?.candles?.length) return;
   const { ctx, width, height } = setup;
-  const pad = DETAIL_PAD;
+  const pad = getResponsivePad(DETAIL_PAD, width);
   const pw = width - pad.left - pad.right;
   const ph = height - pad.top - pad.bottom;
 
@@ -1754,6 +1774,25 @@ export function drawPriceProfile3DChart(
     if (tooltipEl) tooltipEl.classList.add('hidden');
     if (onHoverIdx) onHoverIdx(null);
   };
+  priceCanvas.ontouchstart = (e) => {
+    if (!e.touches?.[0] || !onHoverIdx) return;
+    const rect = priceCanvas.getBoundingClientRect();
+    const mx = e.touches[0].clientX - rect.left;
+    if (mx < pad.left || mx > pad.left + pw) return;
+    const idx = Math.max(0, Math.min(totalSlots - 1, Math.floor(((mx - pad.left) / pw) * totalSlots)));
+    onHoverIdx(idx);
+  };
+  priceCanvas.ontouchmove = (e) => {
+    if (!e.touches?.[0] || !onHoverIdx) return;
+    const rect = priceCanvas.getBoundingClientRect();
+    const mx = e.touches[0].clientX - rect.left;
+    if (mx < pad.left || mx > pad.left + pw) return;
+    const idx = Math.max(0, Math.min(totalSlots - 1, Math.floor(((mx - pad.left) / pw) * totalSlots)));
+    onHoverIdx(idx);
+  };
+  priceCanvas.ontouchend = () => {
+    if (tooltipEl) tooltipEl.classList.add('hidden');
+  };
 
   // Podwykres RSI (14) 3D
   if (rsiCanvas && detail.indicators?.rsi) {
@@ -2094,21 +2133,32 @@ function drawAlignedGuides(ctx, pad, pw, ph, historyLen, totalSlots, hoverIdx, t
 
 function attachAlignedHover(canvas, pad, pw, totalSlots, maxIdx, onHoverIdx) {
   if (!onHoverIdx) return;
-  canvas.onmousemove = (e) => {
+  const updateFromClientX = (clientX) => {
     const rect = canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
+    const mx = clientX - rect.left;
     if (mx < pad.left || mx > pad.left + pw) return onHoverIdx(null);
     const idx = Math.floor(((mx - pad.left) / pw) * totalSlots);
     onHoverIdx(idx >= 0 && idx < maxIdx ? idx : null);
   };
+  canvas.onmousemove = (e) => updateFromClientX(e.clientX);
   canvas.onmouseleave = () => onHoverIdx(null);
+  canvas.ontouchstart = (e) => {
+    if (e.touches?.[0]) updateFromClientX(e.touches[0].clientX);
+  };
+  canvas.ontouchmove = (e) => {
+    if (e.touches?.[0]) updateFromClientX(e.touches[0].clientX);
+  };
+  canvas.ontouchend = () => onHoverIdx(null);
 }
 
 export function drawRsi3D(canvas, rsiArr, opts = {}) {
   const setup = setupHiDPI(canvas);
   if (!setup || !rsiArr?.length) return;
   const { ctx, width, height } = setup;
-  const pad = { top: 10, right: opts.padRight ?? DETAIL_PAD.right, bottom: 10, left: opts.padLeft ?? DETAIL_PAD.left };
+  const pad = getResponsivePad(
+    { top: 10, right: opts.padRight ?? DETAIL_PAD.right, bottom: 10, left: opts.padLeft ?? DETAIL_PAD.left },
+    width
+  );
   const pw = width - pad.left - pad.right;
   const ph = height - pad.top - pad.bottom;
   const slots = opts.totalSlots || rsiArr.length;
@@ -2261,7 +2311,10 @@ export function drawMacd3D(canvas, macdArr, signalArr, histArr, opts = {}) {
   const setup = setupHiDPI(canvas);
   if (!setup || !histArr?.length) return;
   const { ctx, width, height } = setup;
-  const pad = { top: 10, right: opts.padRight ?? DETAIL_PAD.right, bottom: 10, left: opts.padLeft ?? DETAIL_PAD.left };
+  const pad = getResponsivePad(
+    { top: 10, right: opts.padRight ?? DETAIL_PAD.right, bottom: 10, left: opts.padLeft ?? DETAIL_PAD.left },
+    width
+  );
   const pw = width - pad.left - pad.right;
   const ph = height - pad.top - pad.bottom;
   const slots = opts.totalSlots || histArr.length;
@@ -2406,12 +2459,15 @@ export function drawMovingAverages3D(canvas, pricesArr, ema9Arr, ema21Arr, ema50
   if (!setup || !ema9Arr?.length || !ema21Arr?.length) return;
   const { ctx, width, height } = setup;
   const showTimeAxis = Boolean(opts.candles?.length);
-  const pad = {
-    top: 10,
-    right: opts.padRight ?? DETAIL_PAD.right,
-    bottom: showTimeAxis ? 24 : 10,
-    left: opts.padLeft ?? DETAIL_PAD.left
-  };
+  const pad = getResponsivePad(
+    {
+      top: 10,
+      right: opts.padRight ?? DETAIL_PAD.right,
+      bottom: showTimeAxis ? 24 : 10,
+      left: opts.padLeft ?? DETAIL_PAD.left
+    },
+    width
+  );
   const pw = width - pad.left - pad.right;
   const ph = height - pad.top - pad.bottom;
 
@@ -2950,7 +3006,10 @@ export function drawCycleWave3D(canvas, cycleArr, opts = {}) {
   const setup = setupHiDPI(canvas);
   if (!setup || !cycleArr?.length) return;
   const { ctx, width, height } = setup;
-  const pad = { top: 12, right: opts.padRight ?? DETAIL_PAD.right, bottom: 12, left: opts.padLeft ?? DETAIL_PAD.left };
+  const pad = getResponsivePad(
+    { top: 12, right: opts.padRight ?? DETAIL_PAD.right, bottom: 12, left: opts.padLeft ?? DETAIL_PAD.left },
+    width
+  );
   const pw = width - pad.left - pad.right;
   const ph = height - pad.top - pad.bottom;
   const slots = opts.totalSlots || cycleArr.length;

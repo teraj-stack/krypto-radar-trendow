@@ -1,20 +1,20 @@
-# KryptoRadar PL (Next.js 15 / Vercel-ready)
+# KryptoRadar PL (Next.js 15 / Vercel / Mobile-Friendly)
 
-Aplikacja analityczna 3D dla rynku **Top 100 kryptowalut** z integracją **5 największych legalnych giełd z unijną licencją MiCA CASP** (**OKX Europe**, **Bybit EU**, **Coinbase Europe**, **Kraken Europe**, **Bitstamp**), autonomicznym lokalnym modelem AI (**Ollama `llama3.1:8b`** lub opcjonalnie **Google `gemini-2.5-flash`**) oraz systemem weryfikacji trafności prognoz.
+Aplikacja analityczna 3D dla rynku **Top 100 kryptowalut** z integracją **5 największych legalnych giełd z unijną licencją MiCA CASP** (**OKX Europe**, **Bybit EU**, **Coinbase Europe**, **Kraken Europe**, **Bitstamp**), autonomicznym AI (**Ollama `llama3.1:8b`** lokalnie lub **Google `gemini-2.5-flash`** w chmurze), skanerem dywergencji 14d, logowaniem e-mail OTP oraz dotykowym interfejsem 3D (przyciski CNC + wybór dźwięków kliknięć).
 
-## Lokalizacja projektu na dysku
-`/Users/krzysztofjarzyna/Code/krypto-radar-trendow`
+## Wersja na żywo (bez instalowania — działa na telefonie i komputerze)
+- **Vercel:** https://krypto-radar-trendow.vercel.app
 
-## Szybkie uruchomienie lokalne
-1. **Jednym kliknięciem (macOS Finder):** kliknij dwukrotnie plik **`uruchom-kryptoradar.command`** w katalogu projektu — uruchomi serwer lokalny i otworzy aplikację pod adresem `http://127.0.0.1:3456`.
-2. **Z terminala:**
-   ```bash
-   cd ~/Code/krypto-radar-trendow
-   npm install
-   npm run build
-   npm start
-   ```
-   Aplikacja działa pod adresem: **`http://127.0.0.1:3456`**.
+## Szybkie uruchomienie lokalne (z publicznego repozytorium GitHub)
+```bash
+git clone https://github.com/teraj-stack/krypto-radar-trendow.git
+cd krypto-radar-trendow
+npm install
+npm run build
+npm start
+```
+Aplikacja uruchomi się pod adresem: **`http://127.0.0.1:3456`**.
+*(Na macOS można też kliknąć dwukrotnie plik **`uruchom-kryptoradar.command`**).*
 
 ## Autonomiczny lokalny worker AI (Ollama / raporty e-mail)
 Aby uruchomić autonomicznego agenta w tle (skanowanie 5 giełd, katalogu Top 100 serwisów informacyjnych, cykl samouczenia wag i kontrola bramki ≥ 80% / 3 dni z rzędu dla dziennego raportu e-mail):
