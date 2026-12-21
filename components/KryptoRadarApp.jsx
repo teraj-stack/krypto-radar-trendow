@@ -16,6 +16,7 @@ import {
   drawHistoricalWaves3D,
   drawAccuracyTrend3D,
   drawSp500VsBtc3D,
+  drawCycleWave3D,
   QUICK_PAD,
   DETAIL_PAD,
   makeSparklinePoints,
@@ -33,6 +34,19 @@ const EXCHANGE_LABELS = {
 
 const ALERTS_STORAGE_KEY = 'kryptoradar_alerts_v1';
 const WEBHOOK_STORAGE_KEY = 'kryptoradar_webhook_v1';
+const DRAWINGS_STORAGE_KEY = 'kryptoradar_drawings_321_v1';
+
+const DRAWING_TOOLS_321 = [
+  { id: 'cursor', label: '↖ Kursor', reqPts: 0, hint: 'Tryb podglądu i odczytu celownika.' },
+  { id: 'trend_fib', label: '◿ Trend-Fib (3 pkt)', reqPts: 3, hint: 'Kliknij 3 punkty: Dołek A → Szczyt B → Korekta C (wyznacza strefę 1.0–1.272 i 1.618).' },
+  { id: 'fib_retrace', label: '≡ Fib Retrace', reqPts: 2, hint: 'Kliknij 2 punkty (początek i koniec impulsu), aby wyznaczyć Golden Pocket 0.618–0.66.' },
+  { id: 'trendline', label: '╱ Linia trendu', reqPts: 2, hint: 'Kliknij 2 punkty na wykresie, aby poprowadzić linię trendu lub oporu.' },
+  { id: 'zone_demand', label: '▭ Strefa popytu', reqPts: 2, hint: 'Kliknij 2 przeciwległe narożniki, aby zaznaczyć zieloną strefę wsparcia / FVG.' },
+  { id: 'zone_supply', label: '▭ Strefa podaży', reqPts: 2, hint: 'Kliknij 2 przeciwległe narożniki, aby zaznaczyć czerwoną strefę oporu / FVG.' },
+  { id: 'elliott', label: '〰 Fale 1–5', reqPts: 5, hint: 'Klikaj kolejne zwroty fal (2 do 5 pkt) — np. korekta A-B-C lub impuls 1-2-3-4-5.' },
+  { id: 'vline', label: '│ Linia (FED)', reqPts: 1, hint: 'Kliknij 1 punkt na osi czasu, aby postawić pionową linię wydarzenia (np. FED FOMC).' },
+  { id: 'measure', label: '⇄ Pomiar %', reqPts: 2, hint: 'Kliknij 2 punkty, aby zmierzyć zasięg ruchu cenowego (%) i liczbę świec.' }
+];
 
 function fmtPct(v) {
   if (v == null || !Number.isFinite(v)) return '—';
@@ -69,13 +83,23 @@ export default function KryptoRadarApp() {
   const [sortBy, setSortBy] = useState('radar');
   const [hideStables, setHideStables] = useState(true);
 
-  // Profil cenowy 3D (domyślnie: wykres dzienny 1d / 30d + liniowy 3D z przełącznikiem na słupkowy 3D i 90d/180d/godzinowy)
+  // Profil cenowy 3D (domyślnie: wykres dzienny 1d / 30d + liniowy 3D z przełącznikiem na słupkowy 3D, 90d/180d/4H/1h/15m oraz narzędziami 321 Crypto)
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [interval, setIntervalMode] = useState('1d');
   const [rangeDays, setRangeDays] = useState(30);
   const [chartStyle, setChartStyle] = useState('line');
+  const [scaleMode, setScaleMode] = useState('linear'); // 'linear' | 'log'
   const [showFibOverlay, setShowFibOverlay] = useState(true);
+  const [showAutoTrendFib, setShowAutoTrendFib] = useState(true);
+  const [showSupplyDemand, setShowSupplyDemand] = useState(true);
+  const [showParabolicSar, setShowParabolicSar] = useState(true);
+  const [showAutoElliott, setShowAutoElliott] = useState(true);
+  const [showCycleWave, setShowCycleWave] = useState(true);
+  const [activeTool, setActiveTool] = useState('cursor');
+  const [drawingsByCoin, setDrawingsByCoin] = useState({});
+  const [pendingPoints, setPendingPoints] = useState([]);
+  const [vlineLabel, setVlineLabel] = useState('FED FOMC');
 
   // Migawki i Backtest
   const [snapshotsData, setSnapshotsData] = useState(null);
@@ -99,9 +123,9 @@ export default function KryptoRadarApp() {
   const [detailHoverIdx, setDetailHoverIdx] = useState(null);
   const [quickHoverIdx, setQuickHoverIdx] = useState(null);
 
-  // Rozciąganie wykresów RSI, MACD i Średnich kroczących (aby linie nigdy się nie zlewały)
+  // Rozciąganie wykresów RSI, MACD, Średnich kroczących i Oscylatora Cykli (aby linie nigdy się nie zlewały)
   const [indicatorScale, setIndicatorScale] = useState('normal'); // 'normal' | 'tall' | 'max'
-  const [expandedInd, setExpandedInd] = useState({ rsi: false, macd: false, ma: false });
+  const [expandedInd, setExpandedInd] = useState({ rsi: false, macd: false, ma: false, cycle: false });
 
   // Autonomiczny lokalny model AI, samouczenie i dzienne raporty e-mail (próg 80%, 3 dni z rzędu)
   const [aiStatus, setAiStatus] = useState(null);
@@ -154,6 +178,7 @@ export default function KryptoRadarApp() {
   const detailRsiRef = useRef(null);
   const detailMacdRef = useRef(null);
   const detailMaRef = useRef(null);
+  const detailCycleRef = useRef(null);
   const detailWavesRef = useRef(null);
   const detailRadarRef = useRef(null);
 
@@ -191,6 +216,10 @@ export default function KryptoRadarApp() {
       }
       const savedWh = localStorage.getItem(WEBHOOK_STORAGE_KEY) || '';
       setWebhookUrl(savedWh);
+      const savedDrawings = JSON.parse(localStorage.getItem(DRAWINGS_STORAGE_KEY) || '{}');
+      if (savedDrawings && typeof savedDrawings === 'object') {
+        setDrawingsByCoin(savedDrawings);
+      }
     } catch {
       // ignore storage issues
     }
@@ -198,6 +227,98 @@ export default function KryptoRadarApp() {
       setBrowserNotifPerm(window.Notification.permission);
     }
   }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(DRAWINGS_STORAGE_KEY, JSON.stringify(drawingsByCoin));
+    } catch {
+      // ignore
+    }
+  }, [drawingsByCoin]);
+
+  // Czyszczenie nieukończonych punktów rysowania po zmianie projektu lub interwału
+  useEffect(() => {
+    setPendingPoints([]);
+  }, [selectedCoinId, interval, rangeDays]);
+
+  const activeCoinKey = detail?.coin?.id || selectedCoinId || 'default';
+  const currentCoinDrawings = useMemo(
+    () => drawingsByCoin[activeCoinKey] || [],
+    [drawingsByCoin, activeCoinKey]
+  );
+
+  const handleCanvasPointClick = useCallback(
+    (pt) => {
+      if (activeTool === 'cursor' || !activeCoinKey) return;
+      if (activeTool === 'vline') {
+        const nextDr = {
+          id: `dr-${Date.now()}`,
+          type: 'vline',
+          label: vlineLabel.trim() || 'FED FOMC',
+          points: [pt]
+        };
+        setDrawingsByCoin((prev) => ({
+          ...prev,
+          [activeCoinKey]: [...(prev[activeCoinKey] || []), nextDr]
+        }));
+        setPendingPoints([]);
+        return;
+      }
+
+      const toolMeta = DRAWING_TOOLS_321.find((t) => t.id === activeTool);
+      const req = toolMeta?.reqPts || 2;
+      setPendingPoints((prevPts) => {
+        const nextPts = [...prevPts, pt];
+        if (nextPts.length >= req) {
+          const nextDr = {
+            id: `dr-${Date.now()}`,
+            type: activeTool,
+            points: nextPts
+          };
+          setDrawingsByCoin((prevMap) => ({
+            ...prevMap,
+            [activeCoinKey]: [...(prevMap[activeCoinKey] || []), nextDr]
+          }));
+          return [];
+        }
+        return nextPts;
+      });
+    },
+    [activeTool, activeCoinKey, vlineLabel]
+  );
+
+  const handleFinishElliottWave = useCallback(() => {
+    if (activeTool !== 'elliott' || pendingPoints.length < 2 || !activeCoinKey) return;
+    const nextDr = {
+      id: `dr-${Date.now()}`,
+      type: 'elliott',
+      points: pendingPoints
+    };
+    setDrawingsByCoin((prev) => ({
+      ...prev,
+      [activeCoinKey]: [...(prev[activeCoinKey] || []), nextDr]
+    }));
+    setPendingPoints([]);
+  }, [activeTool, pendingPoints, activeCoinKey]);
+
+  const handleUndoDrawing = useCallback(() => {
+    if (pendingPoints.length > 0) {
+      setPendingPoints((p) => p.slice(0, -1));
+      return;
+    }
+    if (!activeCoinKey) return;
+    setDrawingsByCoin((prev) => {
+      const list = prev[activeCoinKey] || [];
+      if (!list.length) return prev;
+      return { ...prev, [activeCoinKey]: list.slice(0, -1) };
+    });
+  }, [pendingPoints.length, activeCoinKey]);
+
+  const handleClearDrawings = useCallback(() => {
+    setPendingPoints([]);
+    if (!activeCoinKey) return;
+    setDrawingsByCoin((prev) => ({ ...prev, [activeCoinKey]: [] }));
+  }, [activeCoinKey]);
 
   useEffect(() => {
     try {
@@ -676,7 +797,18 @@ export default function KryptoRadarApp() {
         chartStyle,
         detailHoverIdx,
         setDetailHoverIdx,
-        showFibOverlay
+        {
+          showFibOverlay,
+          scaleMode,
+          showParabolicSar,
+          showSupplyDemand,
+          showAutoTrendFib,
+          showAutoElliott,
+          activeTool,
+          userDrawings: currentCoinDrawings,
+          pendingPoints,
+          onCanvasPointClick: handleCanvasPointClick
+        }
       );
       const ind = detail.indicators || {};
       const sharedDetailOpts = {
@@ -690,6 +822,9 @@ export default function KryptoRadarApp() {
       drawRsi3D(detailRsiRef.current, ind.rsi, sharedDetailOpts);
       drawMacd3D(detailMacdRef.current, ind.macd, ind.signal, ind.histogram, sharedDetailOpts);
       drawMovingAverages3D(detailMaRef.current, ind.prices, ind.ema9, ind.ema21, ind.ema50, sharedDetailOpts);
+      if (showCycleWave && ind.cycleWave) {
+        drawCycleWave3D(detailCycleRef.current, ind.cycleWave, sharedDetailOpts);
+      }
       drawHistoricalWaves3D(detailWavesRef.current, detail.historicalWaves);
       drawRadar3D(detailRadarRef.current, detail.coin.scores);
     }
@@ -727,7 +862,17 @@ export default function KryptoRadarApp() {
     quickHoverIdx,
     indicatorScale,
     expandedInd,
-    showFibOverlay
+    showFibOverlay,
+    scaleMode,
+    showParabolicSar,
+    showSupplyDemand,
+    showAutoTrendFib,
+    showAutoElliott,
+    showCycleWave,
+    activeTool,
+    currentCoinDrawings,
+    pendingPoints,
+    handleCanvasPointClick
   ]);
 
   useEffect(() => {
@@ -2182,8 +2327,9 @@ export default function KryptoRadarApp() {
                     ['1d', 30, 'Dzienny 30d'],
                     ['1d', 90, '90 dni'],
                     ['1d', 180, '180 dni'],
-                    ['4h', 30, '4-godzinny (4H)'],
-                    ['1h', 30, 'Godzinowy (1h)']
+                    ['4h', 30, '4-godz. (4H)'],
+                    ['1h', 30, 'Godz. (1h)'],
+                    ['15m', 30, '15 min']
                   ].map(([iv, d, label]) => {
                     const isAct = interval === iv && (iv !== '1d' || rangeDays === d);
                     return (
@@ -2216,14 +2362,24 @@ export default function KryptoRadarApp() {
                   </button>
                 </div>
 
-                <label className="toggle-chip" style={{ padding: '6px 10px', fontSize: 12 }}>
-                  <input
-                    type="checkbox"
-                    checked={showFibOverlay}
-                    onChange={(e) => setShowFibOverlay(e.target.checked)}
-                  />
-                  <span>Golden Pocket (Fib 0.618–0.65)</span>
-                </label>
+                <div className="segmented" role="group" aria-label="Skala wykresu">
+                  <button
+                    type="button"
+                    className={`seg-btn ${scaleMode === 'linear' ? 'active' : ''}`}
+                    onClick={() => setScaleMode('linear')}
+                    title="Skala liniowa ceny"
+                  >
+                    LIN
+                  </button>
+                  <button
+                    type="button"
+                    className={`seg-btn ${scaleMode === 'log' ? 'active' : ''}`}
+                    onClick={() => setScaleMode('log')}
+                    title="Skala logarytmiczna ceny (stosowana przez 321 Crypto do rozszerzeń Fib)"
+                  >
+                    LOG
+                  </button>
+                </div>
 
                 {detail?.coin && (
                   <button
@@ -2278,7 +2434,10 @@ export default function KryptoRadarApp() {
                     {periodStats && (
                       <>
                         <div className="detail-stat-box">
-                          <span>MAX ({periodStats.barsCount} {interval === '1d' ? 'dni' : 'godz.'})</span>
+                          <span>
+                            MAX ({periodStats.barsCount}{' '}
+                            {interval === '1d' ? 'dni' : interval === '15m' ? 'św. 15m' : interval === '4h' ? 'św. 4H' : 'godz.'})
+                          </span>
                           <strong className="mono text-up">{fmtPrice(periodStats.maxPeriod)}</strong>
                         </div>
                         <div className="detail-stat-box">
@@ -2369,21 +2528,149 @@ export default function KryptoRadarApp() {
                               ? `${rangeDays} dni · 1 kolumna = 1 dzień`
                               : interval === '4h'
                               ? 'interwał 4-godzinny (4H) · wsparcie średnich 4H'
+                              : interval === '15m'
+                              ? 'interwał 15-minutowy (15m · 321 Crypto)'
                               : 'interwał godzinowy 1h'}
-                            )
+                            {' · '}skala {scaleMode === 'log' ? 'LOG' : 'LIN'})
                           </h2>
                           <p className="panel-sub">
                             {detailLoading
                               ? 'Aktualizowanie świec historycznych…'
-                              : `Źródło: ${detail.candleSource} · Zaznaczono MAX i MIN każdego okresu + korytarz prognozy w górę.`}
+                              : `Źródło: ${detail.candleSource} · Zaznaczono MAX/MIN okresu, nakładki 321 Crypto (Fib 3-pkt, FVG, Parabolic SAR, Fale A–E) oraz interaktywne narzędzia rysowania.`}
                           </p>
                         </div>
                         <div className="legend-inline">
                           <span><i className="dot dot-up" />MAX</span>
                           <span><i className="dot dot-down" />MIN</span>
-                          <span><i className="line-swatch sw-ema21" />Średnia krocząca EMA 21 (21 ostatnich cen)</span>
+                          <span><i className="line-swatch sw-ema21" />EMA 21</span>
+                          <span><i className="dot dot-amber" />Parabolic SAR</span>
                           <span><i className="area-swatch sw-forecast" />Prognoza 3D</span>
                         </div>
+                      </div>
+
+                      {/* PASEK NARZĘDZI WYKRESOWYCH 321 CRYPTO (film RQdQKgRTb5Q 2:00–7:00): AUTO-NAKŁADKI + INTERAKTYWNE RYSOWANIE */}
+                      <div className="tools321-bar" aria-label="Narzędzia analizy wykresu 321 Crypto">
+                        <div className="tools321-row">
+                          <span className="tools321-heading">Auto-nakładki 321 Crypto:</span>
+                          <label className="tool-check">
+                            <input
+                              type="checkbox"
+                              checked={showAutoTrendFib}
+                              onChange={(e) => setShowAutoTrendFib(e.target.checked)}
+                            />
+                            <span>Trend-Fib 3-pkt (1.0–1.272)</span>
+                          </label>
+                          <label className="tool-check">
+                            <input
+                              type="checkbox"
+                              checked={showSupplyDemand}
+                              onChange={(e) => setShowSupplyDemand(e.target.checked)}
+                            />
+                            <span>Strefy S/R &amp; FVG</span>
+                          </label>
+                          <label className="tool-check">
+                            <input
+                              type="checkbox"
+                              checked={showParabolicSar}
+                              onChange={(e) => setShowParabolicSar(e.target.checked)}
+                            />
+                            <span>Parabolic SAR</span>
+                          </label>
+                          <label className="tool-check">
+                            <input
+                              type="checkbox"
+                              checked={showAutoElliott}
+                              onChange={(e) => setShowAutoElliott(e.target.checked)}
+                            />
+                            <span>Fale Elliotta (A–E)</span>
+                          </label>
+                          <label className="tool-check">
+                            <input
+                              type="checkbox"
+                              checked={showFibOverlay}
+                              onChange={(e) => setShowFibOverlay(e.target.checked)}
+                            />
+                            <span>Golden Pocket (0.618–0.65)</span>
+                          </label>
+                          <label className="tool-check">
+                            <input
+                              type="checkbox"
+                              checked={showCycleWave}
+                              onChange={(e) => setShowCycleWave(e.target.checked)}
+                            />
+                            <span>Oscylator Cykli (2:28)</span>
+                          </label>
+                        </div>
+
+                        <div className="tools321-row">
+                          <span className="tools321-heading">Rysuj na wykresie:</span>
+                          {DRAWING_TOOLS_321.map((t) => (
+                            <button
+                              key={t.id}
+                              type="button"
+                              className={`tool-btn ${activeTool === t.id ? 'active' : ''}`}
+                              onClick={() => {
+                                setActiveTool(t.id);
+                                setPendingPoints([]);
+                              }}
+                              title={t.hint}
+                            >
+                              {t.label}
+                            </button>
+                          ))}
+                          {activeTool === 'vline' && (
+                            <input
+                              type="text"
+                              className="tool-label-input"
+                              value={vlineLabel}
+                              onChange={(e) => setVlineLabel(e.target.value)}
+                              placeholder="Etykieta (np. FED FOMC)"
+                              aria-label="Etykieta pionowej linii wydarzenia"
+                            />
+                          )}
+                          {activeTool === 'elliott' && pendingPoints.length >= 2 && (
+                            <button
+                              type="button"
+                              className="tool-btn active"
+                              onClick={handleFinishElliottWave}
+                            >
+                              ✓ Zakończ falę ({pendingPoints.length} pkt)
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="tool-btn"
+                            onClick={handleUndoDrawing}
+                            disabled={pendingPoints.length === 0 && currentCoinDrawings.length === 0}
+                            title="Cofnij ostatni punkt lub rysunek"
+                          >
+                            ↩ Cofnij
+                          </button>
+                          <button
+                            type="button"
+                            className="tool-btn tool-btn-danger"
+                            onClick={handleClearDrawings}
+                            disabled={pendingPoints.length === 0 && currentCoinDrawings.length === 0}
+                            title="Usuń wszystkie własne rysunki dla tego projektu"
+                          >
+                            🗑 Wyczyść ({currentCoinDrawings.length})
+                          </button>
+                        </div>
+
+                        {activeTool !== 'cursor' && (
+                          <div className="tool-hint-pill">
+                            <strong>
+                              {DRAWING_TOOLS_321.find((t) => t.id === activeTool)?.label}:
+                            </strong>{' '}
+                            {DRAWING_TOOLS_321.find((t) => t.id === activeTool)?.hint}
+                            {pendingPoints.length > 0 && (
+                              <span className="mono" style={{ marginLeft: 8, color: '#FDE68A' }}>
+                                [Zaznaczono {pendingPoints.length}/
+                                {DRAWING_TOOLS_321.find((t) => t.id === activeTool)?.reqPts || 2} pkt]
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       <div className="chart-wrap chart-detail-wrap">
@@ -2551,6 +2838,39 @@ export default function KryptoRadarApp() {
                                 <canvas ref={detailMaRef} />
                               </div>
                             </div>
+
+                            {showCycleWave && detail.indicators?.cycleWave && (
+                              <div className="ind-strip">
+                                <div className="ind-strip-head">
+                                  <span className="ind-strip-title">
+                                    4. Oscylator Cykli (Cycle Wave — strefy 20 / 50 / 80, jak w 321 Crypto 2:28)
+                                    <strong className="mono text-accent">
+                                      {(() => {
+                                        const arr = detail.indicators.cycleWave;
+                                        const v =
+                                          detailHoverIdx != null && arr[detailHoverIdx] != null
+                                            ? arr[detailHoverIdx]
+                                            : arr[arr.length - 1];
+                                        return v != null ? `${v.toFixed(1)} pkt` : '—';
+                                      })()}
+                                    </strong>
+                                  </span>
+                                  <span className="ind-strip-meta">
+                                    &lt; 20 wyprzedanie cyklu (strefa dołka) · &gt; 80 przegrzanie lokalne
+                                    <button
+                                      type="button"
+                                      className={`ind-stretch-btn ${expandedInd.cycle ? 'active' : ''}`}
+                                      onClick={() => setExpandedInd((p) => ({ ...p, cycle: !p.cycle }))}
+                                    >
+                                      {expandedInd.cycle ? 'Zwiń' : '⇕ Rozciągnij'}
+                                    </button>
+                                  </span>
+                                </div>
+                                <div className={getIndWrapClass('cycle', false)}>
+                                  <canvas ref={detailCycleRef} />
+                                </div>
+                              </div>
+                            )}
                           </div>
                         </>
                       )}

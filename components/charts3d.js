@@ -857,7 +857,7 @@ export function drawPriceProfile3DChart(
   style = 'line',
   hoverIdx = null,
   onHoverIdx = null,
-  showFibOverlay = true
+  toolConfig = {}
 ) {
   const setup = setupHiDPI(priceCanvas);
   if (!setup || !detail?.candles?.length) return;
@@ -865,6 +865,23 @@ export function drawPriceProfile3DChart(
   const pad = DETAIL_PAD;
   const pw = width - pad.left - pad.right;
   const ph = height - pad.top - pad.bottom;
+
+  const cfg =
+    typeof toolConfig === 'boolean'
+      ? { showFibOverlay: toolConfig }
+      : {
+          showFibOverlay: true,
+          scaleMode: 'linear', // 'linear' | 'log'
+          showParabolicSar: false,
+          showSupplyDemand: true,
+          showAutoTrendFib: false,
+          showAutoElliott: false,
+          activeTool: 'cursor',
+          userDrawings: [],
+          pendingPoints: [],
+          onCanvasPointClick: null,
+          ...toolConfig
+        };
 
   const candles = detail.candles;
   const forecast = detail.forecast || [];
@@ -880,15 +897,34 @@ export function drawPriceProfile3DChart(
   usedForecast.forEach((f) => allPrices.push(f.upper, f.lower));
   if (levels.support) allPrices.push(levels.support);
   if (levels.resistance) allPrices.push(levels.resistance);
+  if (cfg.showAutoTrendFib && detail.chartTools321?.autoTrendFib?.levels) {
+    detail.chartTools321.autoTrendFib.levels.forEach((lv) => {
+      if (lv.ratio <= 1.272) allPrices.push(lv.price);
+    });
+  }
 
-  const minP = Math.min(...allPrices) * 0.985;
-  const maxP = Math.max(...allPrices) * 1.015;
+  const minP = Math.max(1e-9, Math.min(...allPrices) * 0.985);
+  const maxP = Math.max(minP * 1.01, Math.max(...allPrices) * 1.015);
   const maxVol = Math.max(1, ...candles.map((c) => c.v || 0));
+  const isLog = cfg.scaleMode === 'log';
+  const logMin = Math.log(minP);
+  const logMax = Math.log(maxP);
 
   const xOf = (idx) => pad.left + ((idx + 0.5) / totalSlots) * pw;
-  const yOf = (p) => pad.top + ph - ((p - minP) / Math.max(1e-9, maxP - minP)) * ph;
+  const yOf = (p) => {
+    const safeP = Math.max(1e-9, p);
+    if (isLog) {
+      return pad.top + ph - ((Math.log(safeP) - logMin) / Math.max(1e-9, logMax - logMin)) * ph;
+    }
+    return pad.top + ph - ((safeP - minP) / Math.max(1e-9, maxP - minP)) * ph;
+  };
+  const priceFromY = (py) => {
+    const frac = Math.max(0, Math.min(1, (pad.top + ph - py) / Math.max(1, ph)));
+    if (isLog) return Math.exp(logMin + frac * (logMax - logMin));
+    return minP + frac * (maxP - minP);
+  };
 
-  // Siatka ceny
+  // Siatka ceny (liniowa lub logarytmiczna — 321 Crypto skala LOG!)
   ctx.strokeStyle = PALETTE.grid;
   ctx.lineWidth = 1;
   ctx.font = '500 10.5px "JetBrains Mono", monospace';
@@ -896,7 +932,8 @@ export function drawPriceProfile3DChart(
   ctx.textAlign = 'left';
 
   for (let i = 0; i <= 5; i++) {
-    const v = minP + ((maxP - minP) * i) / 5;
+    const frac = i / 5;
+    const v = isLog ? Math.exp(logMin + frac * (logMax - logMin)) : minP + frac * (maxP - minP);
     const y = yOf(v);
     ctx.beginPath();
     ctx.moveTo(pad.left, y);
@@ -966,8 +1003,8 @@ export function drawPriceProfile3DChart(
   drawLevel(levels.support, 'Wsparcie', PALETTE.up);
   drawLevel(levels.resistance, 'Opór', PALETTE.down);
 
-  // Nakładka 321 Crypto „Szybki Start #8”: Strefa Golden Pocket (Fibonacci 0.618–0.650) + 0.382 / 0.500
-  const fib = showFibOverlay ? detail.szybkiStart?.fib : null;
+  // Nakładka 321 Crypto „Szybki Start #8”: Strefa Golden Pocket (Fibonacci 0.618–0.650)
+  const fib = cfg.showFibOverlay ? detail.szybkiStart?.fib : null;
   if (fib && fib.goldenPocketHigh >= minP && fib.goldenPocketLow <= maxP) {
     const yGpTop = yOf(Math.min(maxP, fib.goldenPocketHigh));
     const yGpBot = yOf(Math.max(minP, fib.goldenPocketLow));
@@ -993,6 +1030,110 @@ export function drawPriceProfile3DChart(
     ctx.font = '700 9.5px "JetBrains Mono", monospace';
     ctx.textAlign = 'left';
     ctx.fillText('Golden Pocket 0.618–0.65 Fib', pad.left + 6, Math.max(pad.top + 12, yGpTop - 4));
+  }
+
+  // NAKŁADKA 321 CRYPTO (2:28 / 3:03 / 6:15): AUTO STREFY PODAŻY / POPYTU I FVG (czerwone / zielone prostokąty)
+  if (cfg.showSupplyDemand && detail.chartTools321?.supplyDemandZones?.length) {
+    detail.chartTools321.supplyDemandZones.forEach((z) => {
+      if (z.top < minP || z.bottom > maxP) return;
+      const zx = xOf(Math.max(0, z.startIdx));
+      const zy1 = yOf(Math.min(maxP, z.top));
+      const zy2 = yOf(Math.max(minP, z.bottom));
+      const zh = Math.max(5, zy2 - zy1);
+      const isSup = z.type === 'supply';
+      ctx.fillStyle = isSup ? 'rgba(239, 68, 68, 0.16)' : 'rgba(16, 185, 129, 0.18)';
+      ctx.fillRect(zx, zy1, pad.left + pw - zx, zh);
+      ctx.strokeStyle = isSup ? 'rgba(248, 113, 113, 0.42)' : 'rgba(52, 211, 153, 0.48)';
+      ctx.lineWidth = 0.9;
+      ctx.strokeRect(zx, zy1, pad.left + pw - zx, zh);
+      ctx.fillStyle = isSup ? '#FCA5A5' : '#A7F3D0';
+      ctx.font = '600 9px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(z.kind, pad.left + pw - 6, zy1 + Math.min(11, zh - 2));
+    });
+  }
+
+  // NAKŁADKA 321 CRYPTO (klatka 6:15): AUTO TREND-BASED FIB EXTENSION (0 / 0.618 / 0.66 / 1.0 / 1.272 / 1.414 / 1.618)
+  const drawTrendFibObj = (tf) => {
+    if (!tf?.pA || !tf?.pB || !tf?.pC) return;
+    const xA = xOf(tf.pA.idx);
+    const yA = yOf(tf.pA.price);
+    const xB = xOf(tf.pB.idx);
+    const yB = yOf(tf.pB.price);
+    const xC = xOf(tf.pC.idx);
+    const yC = yOf(tf.pC.price);
+
+    // Ukośna linia przerywana A → B → C (jak na klatce 6:15)
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(xA, yA);
+    ctx.lineTo(xB, yB);
+    ctx.lineTo(xC, yC);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const wave = tf.pB.price - tf.pA.price;
+    const ratios = tf.levels
+      ? tf.levels
+      : [0, 0.618, 0.66, 1.0, 1.272, 1.414, 1.618].map((r) => ({
+          ratio: r,
+          price: tf.pC.price + wave * r,
+          color:
+            r === 0.618 || r === 0.66
+              ? '#FBBF24'
+              : r === 1.0 || r === 1.272
+              ? '#34D399'
+              : r === 1.414
+              ? '#F87171'
+              : r === 1.618
+              ? '#FDE047'
+              : '#94A3B8'
+        }));
+
+    // Zielona strefa docelowa korekty ABC między 1.0 a 1.272 (zaznaczona zielonym markerem na 6:15!)
+    const lv1 = ratios.find((r) => r.ratio === 1.0);
+    const lv127 = ratios.find((r) => r.ratio === 1.272);
+    if (lv1 && lv127) {
+      const topTarget = Math.max(lv1.price, lv127.price);
+      const botTarget = Math.min(lv1.price, lv127.price);
+      if (topTarget >= minP && botTarget <= maxP) {
+        const yT1 = yOf(Math.min(maxP, topTarget));
+        const yT2 = yOf(Math.max(minP, botTarget));
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.14)';
+        ctx.fillRect(xC, yT1, pad.left + pw - xC, Math.max(3, yT2 - yT1));
+      }
+    }
+
+    const usedLabelYs = [];
+    ratios.forEach((lv) => {
+      if (lv.price < minP || lv.price > maxP) return;
+      const ly = yOf(lv.price);
+      ctx.strokeStyle = lv.color;
+      ctx.lineWidth = lv.ratio === 1.0 || lv.ratio === 1.272 || lv.ratio === 0.618 ? 1.35 : 0.9;
+      ctx.beginPath();
+      ctx.moveTo(xC, ly);
+      ctx.lineTo(pad.left + pw, ly);
+      ctx.stroke();
+
+      const labelTxt = `${lv.ratio} (${fmtPrice(lv.price)})`;
+      ctx.font = '700 9.5px "JetBrains Mono", monospace';
+      const tw = ctx.measureText(labelTxt).width;
+      const collides = usedLabelYs.some((py) => Math.abs(py - ly) < 11);
+      const baseLx = Math.min(pad.left + pw - tw - 6, xC + 4);
+      const lx = collides ? Math.min(pad.left + pw - tw - 6, baseLx + 112) : baseLx;
+      usedLabelYs.push(ly);
+
+      ctx.fillStyle = 'rgba(4, 8, 16, 0.72)';
+      ctx.fillRect(lx - 2, ly - 11.5, tw + 4, 10.5);
+      ctx.fillStyle = lv.color;
+      ctx.textAlign = 'left';
+      ctx.fillText(labelTxt, lx, ly - 3);
+    });
+  };
+  if (cfg.showAutoTrendFib && detail.chartTools321?.autoTrendFib) {
+    drawTrendFibObj(detail.chartTools321.autoTrendFib);
   }
 
   // Znajdź absolutne maksimum i minimum w widocznym okresie (do wyraźnych etykiet MAX/MIN)
@@ -1291,6 +1432,193 @@ export function drawPriceProfile3DChart(
     }
   }
 
+  // NAKŁADKA 321 CRYPTO (klatka 3:03): PARABOLIC SAR (złoto-pomarańczowe kropki nad/pod świecami)
+  if (cfg.showParabolicSar && detail.chartTools321?.parabolicSar?.length) {
+    detail.chartTools321.parabolicSar.forEach((pt, i) => {
+      if (!pt || pt.val < minP || pt.val > maxP) return;
+      ctx.save();
+      ctx.shadowColor = pt.bull ? 'rgba(52, 211, 153, 0.8)' : 'rgba(251, 191, 36, 0.85)';
+      ctx.shadowBlur = 5;
+      ctx.fillStyle = pt.bull ? '#34D399' : '#FBBF24';
+      ctx.beginPath();
+      ctx.arc(xOf(i), yOf(pt.val), 2.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+  }
+
+  // NAKŁADKA 321 CRYPTO (klatki 5:34 / 6:15): AUTO FALE ELLIOTTA (A – B – C – D – E)
+  if (cfg.showAutoElliott && detail.chartTools321?.elliottWaves?.length >= 2) {
+    const ew = detail.chartTools321.elliottWaves;
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.32)';
+    ctx.lineWidth = 1.1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ew.forEach((p, idx) => (idx === 0 ? ctx.moveTo(xOf(p.idx), yOf(p.price)) : ctx.lineTo(xOf(p.idx), yOf(p.price))));
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ew.forEach((p) => {
+      const px = xOf(p.idx);
+      const py = yOf(p.price);
+      const ly = p.type === 'high' ? Math.max(pad.top + 14, py - 14) : Math.min(pad.top + ph - 6, py + 16);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(px, ly - 3, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 10.5px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(p.label, px, ly + 0.5);
+    });
+  }
+
+  // INTERAKTYWNE RYSUNKI UŻYTKOWNIKA (Pasek narzędzi 321 Crypto: Trend-Fib, Fib Retrace, Linia trendu, Strefy, Fale Elliotta, Linia pionowa, Pomiar)
+  const drawUserDrawings = () => {
+    const drawings = cfg.userDrawings || [];
+    drawings.forEach((dr) => {
+      if (dr.type === 'trend_fib' && dr.points?.length === 3) {
+        drawTrendFibObj({ pA: dr.points[0], pB: dr.points[1], pC: dr.points[2] });
+      } else if (dr.type === 'fib_retrace' && dr.points?.length === 2) {
+        const [p1, p2] = dr.points;
+        const x1 = xOf(Math.min(p1.idx, p2.idx));
+        const x2 = pad.left + pw;
+        const span = p2.price - p1.price;
+        const lvls = [0, 0.236, 0.382, 0.5, 0.618, 0.66, 0.786, 1];
+        const y618 = yOf(p2.price - span * 0.618);
+        const y66 = yOf(p2.price - span * 0.66);
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.18)';
+        ctx.fillRect(x1, Math.min(y618, y66), x2 - x1, Math.max(3, Math.abs(y66 - y618)));
+        lvls.forEach((r) => {
+          const val = p2.price - span * r;
+          if (val < minP || val > maxP) return;
+          const ly = yOf(val);
+          ctx.strokeStyle = r === 0.618 || r === 0.66 ? '#FBBF24' : 'rgba(96, 165, 250, 0.68)';
+          ctx.lineWidth = r === 0.618 || r === 0.66 ? 1.4 : 0.9;
+          ctx.beginPath();
+          ctx.moveTo(x1, ly);
+          ctx.lineTo(x2, ly);
+          ctx.stroke();
+          ctx.fillStyle = r === 0.618 || r === 0.66 ? '#FDE68A' : '#93C5FD';
+          ctx.font = '700 9.5px "JetBrains Mono", monospace';
+          ctx.textAlign = 'left';
+          ctx.fillText(`Fib ${r} (${fmtPrice(val)})`, x1 + 5, ly - 3);
+        });
+      } else if (dr.type === 'trendline' && dr.points?.length === 2) {
+        const [p1, p2] = dr.points;
+        ctx.save();
+        ctx.shadowColor = 'rgba(56, 189, 248, 0.85)';
+        ctx.shadowBlur = 9;
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(xOf(p1.idx), yOf(p1.price));
+        ctx.lineTo(xOf(p2.idx), yOf(p2.price));
+        ctx.stroke();
+        ctx.restore();
+      } else if ((dr.type === 'zone_demand' || dr.type === 'zone_supply') && dr.points?.length === 2) {
+        const [p1, p2] = dr.points;
+        const zx1 = xOf(Math.min(p1.idx, p2.idx));
+        const zx2 = Math.max(xOf(Math.max(p1.idx, p2.idx)), zx1 + 28);
+        const zy1 = Math.min(yOf(p1.price), yOf(p2.price));
+        const zy2 = Math.max(yOf(p1.price), yOf(p2.price));
+        const isDem = dr.type === 'zone_demand';
+        ctx.fillStyle = isDem ? 'rgba(16, 185, 129, 0.24)' : 'rgba(239, 68, 68, 0.22)';
+        ctx.fillRect(zx1, zy1, zx2 - zx1, Math.max(8, zy2 - zy1));
+        ctx.strokeStyle = isDem ? '#34D399' : '#F87171';
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(zx1, zy1, zx2 - zx1, Math.max(8, zy2 - zy1));
+      } else if (dr.type === 'elliott' && dr.points?.length >= 1) {
+        const seq = ['1', '2', '3', '4', '5'];
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.72)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        dr.points.forEach((p, k) => (k === 0 ? ctx.moveTo(xOf(p.idx), yOf(p.price)) : ctx.lineTo(xOf(p.idx), yOf(p.price))));
+        ctx.stroke();
+        dr.points.forEach((p, k) => {
+          const px = xOf(p.idx);
+          const py = yOf(p.price);
+          ctx.fillStyle = '#1D4ED8';
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(px, py - 12, 9, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '800 10.5px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(seq[k] || `${k + 1}`, px, py - 8.5);
+        });
+      } else if (dr.type === 'vline' && dr.points?.length === 1) {
+        const vx = xOf(dr.points[0].idx);
+        ctx.strokeStyle = '#E2E8F0';
+        ctx.lineWidth = 1.3;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(vx, pad.top);
+        ctx.lineTo(vx, pad.top + ph);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.save();
+        ctx.translate(vx + 11, pad.top + ph * 0.55);
+        ctx.rotate(-Math.PI / 2);
+        ctx.fillStyle = '#F8FAFC';
+        ctx.font = '700 10px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(dr.label || 'WYDARZENIE / FED FOMC', 0, 0);
+        ctx.restore();
+      } else if (dr.type === 'measure' && dr.points?.length === 2) {
+        const [p1, p2] = dr.points;
+        const x1 = xOf(p1.idx);
+        const y1 = yOf(p1.price);
+        const x2 = xOf(p2.idx);
+        const y2 = yOf(p2.price);
+        const pct = p1.price > 0 ? ((p2.price - p1.price) / p1.price) * 100 : 0;
+        const bars = Math.abs(p2.idx - p1.idx);
+        const isUp = pct >= 0;
+        ctx.fillStyle = isUp ? 'rgba(16, 185, 129, 0.22)' : 'rgba(239, 68, 68, 0.22)';
+        ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.max(4, Math.abs(x2 - x1)), Math.max(4, Math.abs(y2 - y1)));
+        ctx.strokeStyle = isUp ? '#34D399' : '#F87171';
+        ctx.lineWidth = 1.3;
+        ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.max(4, Math.abs(x2 - x1)), Math.max(4, Math.abs(y2 - y1)));
+        const txt = `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}% · ${bars} św.`;
+        ctx.font = '700 10.5px "JetBrains Mono", monospace';
+        const tw = ctx.measureText(txt).width + 12;
+        const mx = (x1 + x2) / 2 - tw / 2;
+        const my = Math.max(pad.top + 4, Math.min(y1, y2) - 20);
+        ctx.fillStyle = isUp ? 'rgba(6, 78, 59, 0.95)' : 'rgba(127, 29, 29, 0.95)';
+        ctx.beginPath();
+        ctx.roundRect(mx, my, tw, 17, 4);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'left';
+        ctx.fillText(txt, mx + 6, my + 12);
+      }
+    });
+
+    // Punkty w trakcie rysowania (pendingPoints)
+    (cfg.pendingPoints || []).forEach((pt, idx) => {
+      const px = xOf(pt.idx);
+      const py = yOf(pt.price);
+      ctx.fillStyle = '#FBBF24';
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(px, py, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FDE68A';
+      ctx.font = '700 10px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`P${idx + 1}`, px, py - 9);
+    });
+  };
+  drawUserDrawings();
+
   // Zsynchronizowany pionowy celownik przechodzący przez Profil Cenowy i wszystkie 3 wskaźniki poniżej
   if (hoverIdx != null && hoverIdx >= 0 && hoverIdx < totalSlots) {
     const hx = xOf(hoverIdx);
@@ -1328,8 +1656,15 @@ export function drawPriceProfile3DChart(
       const rangePct = c.l > 0 ? (((c.h - c.l) / c.l) * 100).toFixed(2) : '0.00';
       const rsiVal = detail.indicators?.rsi?.[idx];
       const macdH = detail.indicators?.histogram?.[idx];
+      const periodTitle = isDaily
+        ? 'Doba'
+        : detail.interval === '15m'
+        ? 'Świeca 15m'
+        : detail.interval === '4h'
+        ? 'Świeca 4H'
+        : 'Godzina';
       tooltipEl.innerHTML = `
-        <strong>${isDaily ? 'Doba' : 'Godzina'}: ${fmtDateLabel(c.t, detail.interval)}</strong>
+        <strong>${periodTitle}: ${fmtDateLabel(c.t, detail.interval)}</strong>
         MAX ${isDaily ? 'doby' : 'okresu'}: <b style="color:#34D399">${fmtPrice(c.h)}</b><br/>
         MIN ${isDaily ? 'doby' : 'okresu'}: <b style="color:#F87171">${fmtPrice(c.l)}</b><br/>
         Amplituda ${isDaily ? 'dobowa' : 'okresu'}: <b style="color:#60A5FA">+${rangePct}%</b><br/>
@@ -1348,6 +1683,17 @@ export function drawPriceProfile3DChart(
     tooltipEl.classList.remove('hidden');
     tooltipEl.style.left = `${Math.min(rect.width - 245, Math.max(10, mx + 14))}px`;
     tooltipEl.style.top = `${Math.min(rect.height - 140, Math.max(10, my - 12))}px`;
+  };
+  priceCanvas.style.cursor = cfg.activeTool && cfg.activeTool !== 'cursor' ? 'crosshair' : 'default';
+  priceCanvas.onclick = (e) => {
+    if (!cfg.activeTool || cfg.activeTool === 'cursor' || !cfg.onCanvasPointClick) return;
+    const rect = priceCanvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    if (mx < pad.left || mx > pad.left + pw || my < pad.top || my > pad.top + ph) return;
+    const idx = Math.max(0, Math.min(totalSlots - 1, Math.floor(((mx - pad.left) / pw) * totalSlots)));
+    const price = priceFromY(my);
+    cfg.onCanvasPointClick({ idx, price });
   };
   priceCanvas.onmouseleave = () => {
     if (tooltipEl) tooltipEl.classList.add('hidden');
@@ -2499,6 +2845,79 @@ export function drawSp500VsBtc3D(canvas, macroContext) {
   ctx.fillStyle = '#BFDBFE';
   ctx.textAlign = 'left';
   ctx.fillText(corrTxt, pad.left + 9, 18.5);
+}
+
+/* ==========================================================================
+   12. OSCYLATOR CYKLI 3D (DOLNA FIOLETOWA KRZYWA CYKLICZNA — 321 CRYPTO 2:28)
+   ========================================================================== */
+export function drawCycleWave3D(canvas, cycleArr, opts = {}) {
+  const setup = setupHiDPI(canvas);
+  if (!setup || !cycleArr?.length) return;
+  const { ctx, width, height } = setup;
+  const pad = { top: 12, right: opts.padRight ?? DETAIL_PAD.right, bottom: 12, left: opts.padLeft ?? DETAIL_PAD.left };
+  const pw = width - pad.left - pad.right;
+  const ph = height - pad.top - pad.bottom;
+  const slots = opts.totalSlots || cycleArr.length;
+  const rx = (i) => pad.left + ((i + 0.5) / Math.max(1, slots)) * pw;
+  const ry = (v) => pad.top + ph - (Math.max(0, Math.min(100, v)) / 100) * ph;
+
+  ctx.fillStyle = 'rgba(239, 68, 68, 0.11)';
+  ctx.fillRect(pad.left, ry(100), pw, ry(80) - ry(100));
+  ctx.fillStyle = 'rgba(16, 185, 129, 0.13)';
+  ctx.fillRect(pad.left, ry(20), pw, ry(0) - ry(20));
+
+  [20, 50, 80].forEach((lvl) => {
+    ctx.strokeStyle = lvl === 50 ? PALETTE.grid : lvl === 20 ? 'rgba(52,211,153,0.45)' : 'rgba(248,113,113,0.45)';
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(pad.left, ry(lvl));
+    ctx.lineTo(pad.left + pw, ry(lvl));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = PALETTE.muted;
+    ctx.font = '600 10px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`Cykl ${lvl}`, pad.left + pw + 8, ry(lvl) + 3);
+  });
+
+  drawAlignedGuides(ctx, pad, pw, ph, cycleArr.length, slots, opts.hoverIdx);
+
+  const pts = [];
+  cycleArr.forEach((v, i) => {
+    if (v != null && Number.isFinite(v)) pts.push({ x: rx(i), y: ry(v) });
+  });
+  if (pts.length >= 2) {
+    const grad = ctx.createLinearGradient(0, pad.top, 0, pad.top + ph);
+    grad.addColorStop(0, 'rgba(168, 85, 247, 0.30)');
+    grad.addColorStop(1, 'rgba(15, 23, 42, 0.0)');
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    pts.forEach((p) => ctx.lineTo(p.x, p.y));
+    ctx.lineTo(pts[pts.length - 1].x, pad.top + ph);
+    ctx.lineTo(pts[0].x, pad.top + ph);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(192, 132, 252, 0.92)';
+    ctx.shadowBlur = 11;
+    ctx.beginPath();
+    pts.forEach((p, k) => (k === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.strokeStyle = '#C084FC';
+    ctx.lineWidth = 2.4;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (opts.hoverIdx != null && cycleArr[opts.hoverIdx] != null) {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(rx(opts.hoverIdx), ry(cycleArr[opts.hoverIdx]), 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  attachAlignedHover(canvas, pad, pw, slots, cycleArr.length, opts.onHoverIdx);
 }
 
 /* MINI SPARKLINE 3D (Z POŚWIATĄ I GRADIENTEM) DO TABELI TOP 100 */
