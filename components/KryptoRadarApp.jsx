@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import ParallaxStage from './ParallaxStage';
+import DependenciesPage from './DependenciesPage';
 import {
   drawOpportunityScatter3D,
   drawMarketCap3DChart,
@@ -634,12 +635,49 @@ export default function KryptoRadarApp() {
   const TAB_LABELS = {
     radar: 'Radar okazji 3D',
     detail: 'Profil cenowy 3D',
+    dependencies: 'Zależności 3D',
     crypto321: '321 Crypto',
     ec: 'EC (Encyklopedia)',
     alerts: 'Backtest i Alerty',
     exchanges: '5 legalnych giełd',
     top100: 'Ranking Top 100'
   };
+
+  const tabHydratedRef = useRef(false);
+
+  // Odczyt parametru ?tab=... przy starcie (bezpośrednie linkowanie i otwieranie podstron w osobnych kartach)
+  useEffect(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const t = sp.get('tab');
+      if (t && Object.prototype.hasOwnProperty.call(TAB_LABELS, t)) {
+        setActiveTab(t);
+        document.title = `${TAB_LABELS[t]} — KryptoRadar PL`;
+      } else {
+        document.title = `${TAB_LABELS.radar} — KryptoRadar PL`;
+      }
+    } catch {
+      // ignore
+    } finally {
+      tabHydratedRef.current = true;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!tabHydratedRef.current) return;
+    try {
+      const lbl = TAB_LABELS[activeTab] || 'Radar okazji 3D';
+      document.title = `${lbl} — KryptoRadar PL`;
+      const url = new URL(window.location.href);
+      if (activeTab === 'radar') url.searchParams.delete('tab');
+      else url.searchParams.set('tab', activeTab);
+      window.history.replaceState(null, '', url.toString());
+    } catch {
+      // ignore
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
 
   const pushNavHistory = useCallback(() => {
     setNavHistory((prev) => [
@@ -1575,6 +1613,7 @@ export default function KryptoRadarApp() {
             {[
               ['radar', 'Radar okazji 3D', 'Radar okazji 3D i AI zbiorczy'],
               ['detail', 'Profil cenowy 3D', 'Pełnoszerokościowy profil ceny, Fibonacci i wskaźniki'],
+              ['dependencies', 'Zależności 3D', 'Przestrzenna sieć zależności parametrów, pętle 3D i mapa cech AI'],
               ['crypto321', '321 Crypto', 'Recenzje 20 ostatnich filmów kanału 321 Crypto'],
               ['ec', 'EC', 'Encyklopedia Kryptowalut — recenzje 20 ostatnich filmów'],
               ['alerts', triggeredCount ? `Backtest i Alerty (${triggeredCount})` : 'Backtest i Alerty', 'Backtest i alerty wybić'],
@@ -4993,6 +5032,17 @@ export default function KryptoRadarApp() {
             </section>
           );
         })()}
+
+        {/* Nowa podstrona: Przestrzenna Sieć Zależności 3D (wsobne + międzyklastrowe + nauka AI) */}
+        {activeTab === 'dependencies' && (
+          <DependenciesPage
+            onBack={handleGoBack}
+            onAiWeightsApplied={() => {
+              loadOverview(true);
+              loadAiAgent();
+            }}
+          />
+        )}
       </main>
 
       {/* Chmurka informacyjna po 1 sekundzie najechania na projekt w Top 8 kandydatów */}
