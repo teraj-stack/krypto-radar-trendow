@@ -155,6 +155,30 @@ export default function KryptoRadarApp() {
   const [showModelsList, setShowModelsList] = useState(false);
   const [showEmailPreview, setShowEmailPreview] = useState(false);
 
+  // Logowanie przez e-mail (6-cyfrowy kod OTP + sesja HttpOnly AES-256-GCM) i raporty silnych dywergencji 14d
+  const [authSession, setAuthSession] = useState({
+    authenticated: false,
+    user: null,
+    mailTransportConfigured: false,
+    mailTransportLabel: 'Sprawdzanie transportu e-mail…'
+  });
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const [loginStep, setLoginStep] = useState('email'); // 'email' | 'code'
+  const [loginEmailInput, setLoginEmailInput] = useState('');
+  const [loginCodeInput, setLoginCodeInput] = useState('');
+  const [loginDevCode, setLoginDevCode] = useState(null);
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginError, setLoginError] = useState('');
+  const [loginMessage, setLoginMessage] = useState('');
+  const [loginMinProb, setLoginMinProb] = useState(60);
+  const [loginAlertsEnabled, setLoginAlertsEnabled] = useState(true);
+
+  const [divScanData, setDivScanData] = useState(null);
+  const [divScanLoading, setDivScanLoading] = useState(false);
+  const [divDigestBusy, setDivDigestBusy] = useState(false);
+  const [divDigestFeedback, setDivDigestFeedback] = useState('');
+  const [divEmailPreview, setDivEmailPreview] = useState(null);
+
   // Chmurka informacyjna po 1 sekundzie najechania na projekt w Top 8 kandydatów
   const [hoverCard, setHoverCard] = useState(null);
   const [hoverCardPos, setHoverCardPos] = useState({ x: 0, y: 0 });
@@ -509,6 +533,51 @@ export default function KryptoRadarApp() {
     }
   }, []);
 
+  const loadAuthSession = useCallback(async () => {
+    try {
+      const res = await fetch('/api/auth/session', { cache: 'no-store' });
+      const json = await res.json();
+      if (res.ok && json.ok) {
+        setAuthSession({
+          authenticated: Boolean(json.authenticated),
+          user: json.user || null,
+          mailTransportConfigured: Boolean(json.mailTransportConfigured),
+          mailTransportLabel: json.mailTransportLabel || ''
+        });
+        if (json.user?.email) {
+          setUserEmailInput(json.user.email);
+          setLoginEmailInput(json.user.email);
+          setLoginMinProb(Number(json.user.minProbability14d || 60));
+          setLoginAlertsEnabled(json.user.divergenceAlertsEnabled !== false);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const loadDivergenceScan = useCallback(async (force = false, customMinProb = null) => {
+    setDivScanLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (force) params.set('force', '1');
+      if (customMinProb != null) params.set('minProb', String(customMinProb));
+      const qs = params.toString();
+      const res = await fetch(`/api/alerts/divergence-digest${qs ? `?${qs}` : ''}`, { cache: 'no-store' });
+      const json = await res.json();
+      if (res.ok && json.ok) {
+        setDivScanData(json);
+        if (json.recentDivergenceEmails?.[0]) {
+          setDivEmailPreview((prev) => prev || json.recentDivergenceEmails[0]);
+        }
+      }
+    } catch {
+      // ignore
+    } finally {
+      setDivScanLoading(false);
+    }
+  }, []);
+
   const loadOverview = useCallback(
     async (force = false) => {
       setStatusText(force ? 'Odświeżanie danych…' : 'Ładowanie rynku Top 100…');
@@ -548,7 +617,8 @@ export default function KryptoRadarApp() {
     loadSnapshots();
     loadAiStatus();
     loadCollectiveAi(false);
-  }, [loadOverview, loadSnapshots, loadAiStatus, loadCollectiveAi]);
+    loadAuthSession();
+  }, [loadOverview, loadSnapshots, loadAiStatus, loadCollectiveAi, loadAuthSession]);
 
   useEffect(() => {
     if (!autoRefresh) return undefined;
@@ -602,6 +672,10 @@ export default function KryptoRadarApp() {
       setScatterFullscreen(false);
       return;
     }
+    if (loginModalOpen) {
+      setLoginModalOpen(false);
+      return;
+    }
     if (modalExchange) {
       setModalExchange(null);
       return;
@@ -620,7 +694,7 @@ export default function KryptoRadarApp() {
       setActiveTab('radar');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
-  }, [scatterFullscreen, modalExchange, navHistory, activeTab, clearHoverPopover]);
+  }, [scatterFullscreen, loginModalOpen, modalExchange, navHistory, activeTab, clearHoverPopover]);
 
   const openProjectProfile = useCallback(
     (coinId) => {
@@ -702,6 +776,9 @@ export default function KryptoRadarApp() {
     }
     if (activeTab === 'alerts') {
       loadSnapshots();
+      if (!divScanData && !divScanLoading) {
+        loadDivergenceScan(false);
+      }
     }
     if (activeTab === 'crypto321' && !channel321 && !channel321Loading) {
       loadChannel321(false);
@@ -716,6 +793,9 @@ export default function KryptoRadarApp() {
     rangeDays,
     loadCoinDetail,
     loadSnapshots,
+    divScanData,
+    divScanLoading,
+    loadDivergenceScan,
     channel321,
     channel321Loading,
     loadChannel321,
@@ -1273,6 +1353,148 @@ export default function KryptoRadarApp() {
     }
   }
 
+  function openEmailLoginModal() {
+    setLoginError('');
+    setLoginMessage('');
+    setLoginCodeInput('');
+    setLoginDevCode(null);
+    setLoginStep('email');
+    if (authSession.user?.email) {
+      setLoginEmailInput(authSession.user.email);
+    } else if (userEmailInput) {
+      setLoginEmailInput(userEmailInput);
+    }
+    setLoginModalOpen(true);
+  }
+
+  async function handleRequestLoginCode(e) {
+    e.preventDefault();
+    setLoginError('');
+    setLoginMessage('');
+    setLoginBusy(true);
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          step: 'request_code',
+          email: loginEmailInput
+        })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Nie udało się wysłać kodu logowania.');
+      setLoginStep('code');
+      setLoginDevCode(json.devPreviewCode || null);
+      setLoginMessage(json.message || 'Kod weryfikacyjny został wysłany.');
+    } catch (err) {
+      setLoginError(err.message);
+    } finally {
+      setLoginBusy(false);
+    }
+  }
+
+  async function handleVerifyLoginCode(e) {
+    e.preventDefault();
+    setLoginError('');
+    setLoginBusy(true);
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          step: 'verify_code',
+          email: loginEmailInput,
+          code: loginCodeInput,
+          minProbability14d: loginMinProb,
+          divergenceAlertsEnabled: loginAlertsEnabled
+        })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Nieprawidłowy kod weryfikacyjny.');
+      setLoginModalOpen(false);
+      setLoginDevCode(null);
+      setLoginCodeInput('');
+      await loadAuthSession();
+      await loadAiStatus();
+      showToast('Zalogowano przez e-mail', json.message || `Konto ${json.user?.email} jest aktywne.`);
+    } catch (err) {
+      setLoginError(err.message);
+    } finally {
+      setLoginBusy(false);
+    }
+  }
+
+  async function handleLogout() {
+    await fetch('/api/auth/session', { method: 'DELETE' });
+    setAuthSession((prev) => ({ ...prev, authenticated: false, user: null }));
+    showToast('Wylogowano', 'Sesja e-mail została zamknięta.');
+  }
+
+  async function handleUpdateEmailAlertPrefs(patch) {
+    if (!authSession.authenticated) return;
+    setDivDigestFeedback('Zapisywanie ustawień powiadomień e-mail…');
+    try {
+      const res = await fetch('/api/auth/session', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch)
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Nie udało się zapisać ustawień.');
+      setAuthSession((prev) => ({ ...prev, authenticated: true, user: json.user }));
+      setDivDigestFeedback('Zapisano ustawienia automatycznych raportów dywergencji 14d.');
+      if (patch.minProbability14d !== undefined) {
+        loadDivergenceScan(false, patch.minProbability14d);
+      }
+    } catch (err) {
+      setDivDigestFeedback(`Błąd: ${err.message}`);
+    }
+  }
+
+  async function handleSendDivergenceEmailNow() {
+    if (!authSession.authenticated && !userEmailInput.trim()) {
+      openEmailLoginModal();
+      return;
+    }
+    setDivDigestBusy(true);
+    setDivDigestFeedback('Skanowanie silnych dywergencji z ostatnich 14 dni i generowanie wiadomości e-mail…');
+    try {
+      const res = await fetch('/api/alerts/divergence-digest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: authSession.user?.email || userEmailInput.trim(),
+          minProbability14d: authSession.user?.minProbability14d || loginMinProb || 60,
+          sendWhenEmpty: true,
+          forceScan: false
+        })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Błąd wysyłki raportu e-mail.');
+      if (json.scanResult) {
+        setDivScanData((prev) => ({
+          ...(prev || {}),
+          ok: true,
+          scanResult: json.scanResult,
+          recentDivergenceEmails: json.recentDivergenceEmails || prev?.recentDivergenceEmails || []
+        }));
+      }
+      if (json.emailRecord) {
+        setDivEmailPreview(json.emailRecord);
+        setDivDigestFeedback(
+          `Raport 14d gotowy dla ${json.emailRecord.to} (${json.emailRecord.transport}).`
+        );
+        showToast('Raport dywergencji 14d', `Przygotowano e-mail dla ${json.emailRecord.to}.`);
+      } else {
+        setDivDigestFeedback(json.reason || 'Zakończono skan 14d.');
+      }
+    } catch (err) {
+      setDivDigestFeedback(`Błąd wysyłki: ${err.message}`);
+    } finally {
+      setDivDigestBusy(false);
+    }
+  }
+
   const leader = overview?.topOpportunities?.[0];
   const onlineExchanges = (overview?.exchanges || []).filter((e) => e.online).length;
   const connectedExchangesCount = (overview?.exchanges || []).filter((e) => e.connected).length;
@@ -1313,7 +1535,7 @@ export default function KryptoRadarApp() {
               type="button"
               className="btn-back"
               onClick={handleGoBack}
-              disabled={!scatterFullscreen && !modalExchange && navHistory.length === 0 && activeTab === 'radar'}
+              disabled={!scatterFullscreen && !modalExchange && !loginModalOpen && navHistory.length === 0 && activeTab === 'radar'}
               title="Wróć do poprzedniego widoku"
             >
               ← Wróć
@@ -1362,6 +1584,35 @@ export default function KryptoRadarApp() {
 
           <div className="topbar-actions">
             <span className="status-pill">{statusText}</span>
+            {authSession.authenticated && authSession.user ? (
+              <div className="auth-user-pill">
+                <button
+                  type="button"
+                  className="auth-email-btn"
+                  onClick={() => navigateTab('alerts')}
+                  title="Otwórz ustawienia maili o silnych dywergencjach i analizie 14 dni"
+                >
+                  👤 {authSession.user.email}
+                </button>
+                <button
+                  type="button"
+                  className="auth-logout-btn"
+                  onClick={handleLogout}
+                  title="Wyloguj z sesji e-mail"
+                >
+                  Wyloguj
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={openEmailLoginModal}
+                title="Zaloguj się przez e-mail (6-cyfrowy kod), aby otrzymywać alerty o silnych dywergencjach 14d"
+              >
+                ✉️ Zaloguj (E-mail)
+              </button>
+            )}
             <button
               type="button"
               className={`btn btn-sm ${autoRefresh ? 'btn-primary' : 'btn-secondary'}`}
@@ -1422,7 +1673,7 @@ export default function KryptoRadarApp() {
             <span className="pulse-hint">
               {connectedExchangesCount > 0
                 ? `Połączono ${connectedExchangesCount} konta · ${alerts.length} alerty`
-                : `${alerts.length} aktywne reguły wybicia · Cron 6h`}
+                : `${alerts.length} aktywne reguły wybicia · Cron 24h`}
             </span>
           </div>
         </section>
@@ -3610,10 +3861,10 @@ export default function KryptoRadarApp() {
             </div>
             <div className="section-header glass-header-strip">
               <div>
-                <h1>Backtest migawek Top 8 i System Alertów Wybicia</h1>
+                <h1>Backtest migawek Top 8, Alerty Dywergencji 14d (E-mail) i Wybicia</h1>
                 <p className="section-desc">
-                  Automatyczne migawki co 6 godzin (Vercel Cron) weryfikują w czasie rzeczywistym trafność wskazań Top 8,
-                  a silnik alertów wybicia monitoruje przebicie oporu oraz potrójne potwierdzenie wskaźników <strong>RSI + MACD + ADX</strong>.
+                  Automatyczny harmonogram <strong>Vercel Cron (codziennie 07:00 UTC)</strong> skanuje silne dywergencje RSI/MACD z analizą 14 ostatnich dni,
+                  wysyła powiadomienia na Twój adres e-mail oraz weryfikuje trafność migawek Top 8.
                 </p>
               </div>
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -3634,6 +3885,204 @@ export default function KryptoRadarApp() {
                 </button>
               </div>
             </div>
+
+            {/* PANEL LOGOWANIA E-MAIL I AUTOMATYCZNYCH POWIADOMIEŃ O SILNYCH DYWERGENCJACH + ANALIZIE 14 DNI */}
+            <article className="panel glass-slab div-digest-panel" style={{ marginBottom: 18 }}>
+              <div className="panel-head">
+                <div>
+                  <h2>✉️ Alerty E-mail: Silne dywergencje RSI/MACD i wysokie prawdopodobieństwo wzrostu (14 dni)</h2>
+                  <p className="panel-sub">
+                    Skaner sprawdza na żywo 24 czołowe projekty MiCA z ostatnich <strong>14 dni</strong> pod kątem wyraźnych byczych dywergencji RSI, MACD (i podwójnych RSI+MACD), niskiej bazy 14d, przebicia EMA 21 oraz wsparcia 4H.
+                  </p>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span className={`badge ${authSession.authenticated ? 'badge-up' : 'badge-amber'}`}>
+                    {authSession.authenticated ? `Zalogowano: ${authSession.user.email}` : 'Niezalogowany'}
+                  </span>
+                  <span className={`badge ${authSession.mailTransportConfigured ? 'badge-up' : 'badge-neutral'}`}>
+                    {authSession.mailTransportLabel}
+                  </span>
+                </div>
+              </div>
+
+              <div className="div-scan-bar">
+                {authSession.authenticated && authSession.user ? (
+                  <>
+                    <label className="toggle-chip">
+                      <input
+                        type="checkbox"
+                        checked={authSession.user.divergenceAlertsEnabled !== false}
+                        onChange={(e) => handleUpdateEmailAlertPrefs({ divergenceAlertsEnabled: e.target.checked })}
+                      />
+                      <span>Automatyczne maile (Vercel Cron 07:00 UTC)</span>
+                    </label>
+                    <label className="toggle-chip">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(authSession.user.sendWhenEmpty)}
+                        onChange={(e) => handleUpdateEmailAlertPrefs({ sendWhenEmpty: e.target.checked })}
+                      />
+                      <span>Wysyłaj także raport „brak silnych dywergencji”</span>
+                    </label>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#CBD5E1' }}>
+                      <span>Min. szansa 14d:</span>
+                      <select
+                        className="select-input"
+                        style={{ padding: '6px 10px' }}
+                        value={authSession.user.minProbability14d || 60}
+                        onChange={(e) => handleUpdateEmailAlertPrefs({ minProbability14d: Number(e.target.value) })}
+                      >
+                        <option value={55}>≥ 55%</option>
+                        <option value={60}>≥ 60% (zalecane)</option>
+                        <option value={65}>≥ 65% (tylko mocne)</option>
+                        <option value={70}>≥ 70% (bardzo rygorystyczne)</option>
+                      </select>
+                    </label>
+                  </>
+                ) : (
+                  <button type="button" className="btn btn-primary btn-sm" onClick={openEmailLoginModal}>
+                    ✉️ Zaloguj się przez e-mail (6-cyfrowy kod), aby włączyć alerty
+                  </button>
+                )}
+
+                <div style={{ display: 'flex', gap: 8, marginLeft: 'auto', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={divScanLoading}
+                    onClick={() => loadDivergenceScan(true, authSession.user?.minProbability14d || 60)}
+                  >
+                    {divScanLoading ? 'Skanowanie 14d…' : '🔍 Skanuj 14d + Silne dywergencje'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={divDigestBusy}
+                    onClick={handleSendDivergenceEmailNow}
+                  >
+                    {divDigestBusy ? 'Wysyłanie raportu…' : '📧 Wyślij raport na e-mail teraz'}
+                  </button>
+                </div>
+              </div>
+
+              {divDigestFeedback && (
+                <div className="security-banner" style={{ marginBottom: 12 }}>
+                  {divDigestFeedback}
+                </div>
+              )}
+
+              {divScanData?.scanResult && (
+                <>
+                  <div className="panel-sub" style={{ color: '#E2E8F0', marginBottom: 10 }}>
+                    <strong>Wynik skanu 14d ({divScanData.scanResult.scannedCount} projektów MiCA):</strong>{' '}
+                    {divScanData.scanResult.summaryLine}
+                  </div>
+
+                  {(() => {
+                    const rows =
+                      divScanData.scanResult.strongMatches?.length > 0
+                        ? divScanData.scanResult.strongMatches
+                        : divScanData.scanResult.allCandidates?.slice(0, 8) || [];
+                    const showingStrong = (divScanData.scanResult.strongMatches?.length || 0) > 0;
+                    return (
+                      <div style={{ overflowX: 'auto', marginBottom: 12 }}>
+                        <div className="panel-sub" style={{ fontSize: 11.5, marginBottom: 6 }}>
+                          {showingStrong
+                            ? `Projekty z wyraźną silną dywergencją i szansą 14d ≥ ${divScanData.scanResult.minProbability14d}%:`
+                            : 'Brak pełnych trafień powyżej progu — pokazujemy najwyżej ocenione kandydaty z analizy 14 dni:'}
+                        </div>
+                        <table className="snap-table">
+                          <thead>
+                            <tr>
+                              <th>Projekt (MiCA)</th>
+                              <th>Dywergencja (14d)</th>
+                              <th>Szansa 14d / Amp.</th>
+                              <th>RSI / Formacja EMA 21 / 4H</th>
+                              <th>Cena / 14d</th>
+                              <th />
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {rows.map((item) => (
+                              <tr key={item.id}>
+                                <td>
+                                  <strong>{item.name} ({item.symbol})</strong>{' '}
+                                  <span className="text-muted">#{item.rank}</span>
+                                  <div style={{ fontSize: 11, color: '#94A3B8' }}>
+                                    {(item.exchanges || []).map((e) => EXCHANGE_LABELS[e] || e).join(', ')}
+                                  </div>
+                                </td>
+                                <td>
+                                  <span
+                                    className={`badge ${
+                                      item.isDoubleDiv
+                                        ? 'badge-up'
+                                        : item.isStrongDivergence
+                                        ? 'badge-accent'
+                                        : 'badge-neutral'
+                                    }`}
+                                  >
+                                    {item.divergenceLabel}
+                                  </span>
+                                  <div className="mono text-muted" style={{ fontSize: 11, marginTop: 2 }}>
+                                    Siła dywergencji: {item.divStrength}/100
+                                  </div>
+                                </td>
+                                <td>
+                                  <strong className={`mono ${item.probability14dPct >= 65 ? 'text-up' : 'text-accent'}`}>
+                                    {item.probability14dPct}%
+                                  </strong>
+                                  <div className="mono" style={{ fontSize: 11, color: '#93C5FD' }}>
+                                    +{item.expectedAmplitudeMin}% – +{item.expectedAmplitudeMax}%
+                                  </div>
+                                </td>
+                                <td style={{ fontSize: 11.5 }}>
+                                  <div>
+                                    RSI <b className="mono">{item.rsi14}</b> · {item.emaPatternLabel}
+                                  </div>
+                                  {item.support4hLabel && (
+                                    <div className={item.support4hConfirmed ? 'text-up' : 'text-muted'} style={{ fontSize: 11 }}>
+                                      {item.support4hLabel}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="mono">
+                                  <strong>{fmtPrice(item.price)}</strong>
+                                  <div className={item.ch14dPct >= 0 ? 'text-up' : 'text-down'} style={{ fontSize: 11 }}>
+                                    14d: {item.ch14dPct >= 0 ? '+' : ''}{item.ch14dPct}%
+                                  </div>
+                                </td>
+                                <td>
+                                  <button
+                                    type="button"
+                                    className="btn btn-secondary btn-sm"
+                                    onClick={() => openProjectProfile(item.id)}
+                                  >
+                                    Profil 3D
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    );
+                  })()}
+                </>
+              )}
+
+              {divEmailPreview && (
+                <div className="email-preview-box mono" style={{ marginTop: 8 }}>
+                  <strong>Ostatni wygenerowany e-mail dywergencji 14d</strong>
+                  {'\n'}
+                  <strong>Do:</strong> {divEmailPreview.to} · <strong>Status:</strong> {divEmailPreview.transport}
+                  {'\n'}
+                  <strong>Temat:</strong> {divEmailPreview.subject}
+                  {'\n\n'}
+                  {divEmailPreview.text}
+                </div>
+              )}
+            </article>
 
             <div className="grid-two-balanced">
               {/* System Alertów Wybicia */}
@@ -4733,6 +5182,142 @@ export default function KryptoRadarApp() {
             </button>
           </div>
           <div style={{ fontSize: 12.5, color: '#E2E8F0' }}>{activeToast.msg}</div>
+        </div>
+      )}
+
+      {/* Modal logowania przez e-mail (6-cyfrowy kod OTP + sesja HttpOnly AES-256-GCM) */}
+      {loginModalOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => e.target === e.currentTarget && setLoginModalOpen(false)}
+        >
+          <div className="modal-card glass-slab">
+            <div className="modal-head">
+              <div>
+                <h2>✉️ Logowanie przez e-mail i Alerty Dywergencji 14d</h2>
+                <p className="panel-sub">
+                  Bez hasła — 6-cyfrowy kod weryfikacyjny OTP i szyfrowana sesja <code>HttpOnly</code> (30 dni).
+                </p>
+              </div>
+              <button className="icon-close" onClick={() => setLoginModalOpen(false)} aria-label="Zamknij">
+                ×
+              </button>
+            </div>
+
+            <div className="security-banner">
+              <strong>Transport e-mail:</strong> {authSession.mailTransportLabel}
+            </div>
+
+            {loginStep === 'email' ? (
+              <form className="connect-form" onSubmit={handleRequestLoginCode}>
+                <label className="form-field">
+                  <span>Twój adres e-mail</span>
+                  <input
+                    type="email"
+                    required
+                    value={loginEmailInput}
+                    onChange={(e) => setLoginEmailInput(e.target.value)}
+                    placeholder="np. inwestor@domena.pl"
+                  />
+                </label>
+
+                <label className="form-field">
+                  <span>Minimalne prawdopodobieństwo wzrostu (analiza 14 dni)</span>
+                  <select
+                    className="select-input"
+                    value={loginMinProb}
+                    onChange={(e) => setLoginMinProb(Number(e.target.value))}
+                  >
+                    <option value={55}>≥ 55% (szerszy radar dywergencji)</option>
+                    <option value={60}>≥ 60% (zalecane — silne dywergencje 14d)</option>
+                    <option value={65}>≥ 65% (tylko bardzo wyraźne układy)</option>
+                    <option value={70}>≥ 70% (ekstremalnie selektywne)</option>
+                  </select>
+                </label>
+
+                <label className="toggle-chip" style={{ alignSelf: 'flex-start' }}>
+                  <input
+                    type="checkbox"
+                    checked={loginAlertsEnabled}
+                    onChange={(e) => setLoginAlertsEnabled(e.target.checked)}
+                  />
+                  <span>Otrzymuj automatyczne maile o silnych dywergencjach i okazjach 14d</span>
+                </label>
+
+                {loginError && <div className="form-error">{loginError}</div>}
+
+                <div className="modal-actions">
+                  <button type="button" className="btn btn-secondary" onClick={() => setLoginModalOpen(false)}>
+                    Anuluj
+                  </button>
+                  <button type="submit" className="btn btn-primary" disabled={loginBusy}>
+                    {loginBusy ? 'Wysyłanie kodu…' : 'Wyślij 6-cyfrowy kod logowania'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form className="connect-form" onSubmit={handleVerifyLoginCode}>
+                {loginMessage && (
+                  <div className="security-banner" style={{ marginBottom: 4 }}>
+                    {loginMessage}
+                  </div>
+                )}
+
+                {loginDevCode && (
+                  <div className="div-otp-preview-pill">
+                    <span>
+                      Kod podglądowy (tryb bez <code>RESEND_API_KEY</code>):{' '}
+                      <strong className="mono" style={{ fontSize: 16, letterSpacing: 3, color: '#34D399' }}>
+                        {loginDevCode}
+                      </strong>
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setLoginCodeInput(loginDevCode)}
+                    >
+                      Wpisz kod ({loginDevCode})
+                    </button>
+                  </div>
+                )}
+
+                <label className="form-field">
+                  <span>6-cyfrowy kod logowania dla {loginEmailInput}</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    required
+                    value={loginCodeInput}
+                    onChange={(e) => setLoginCodeInput(e.target.value.replace(/[^\d]/g, '').slice(0, 6))}
+                    placeholder="000000"
+                    className="mono"
+                    style={{ fontSize: 20, letterSpacing: 6, textAlign: 'center' }}
+                  />
+                </label>
+
+                {loginError && <div className="form-error">{loginError}</div>}
+
+                <div className="modal-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      setLoginStep('email');
+                      setLoginError('');
+                    }}
+                  >
+                    ← Zmień e-mail
+                  </button>
+                  <button type="submit" className="btn btn-primary" disabled={loginBusy || loginCodeInput.length < 6}>
+                    {loginBusy ? 'Logowanie…' : 'Potwierdź kod i zaloguj'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
         </div>
       )}
 

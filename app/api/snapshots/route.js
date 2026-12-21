@@ -31,7 +31,7 @@ export async function GET() {
     return NextResponse.json({
       ok: true,
       storageMode: getStorageModeLabel(),
-      cronSchedule: 'Co 6 godzin (Vercel Cron: 0 */6 * * *)',
+      cronSchedule: 'Codziennie o 07:00 UTC (Vercel Cron Hobby: 0 7 * * *)',
       snapshots: evaluated
     });
   } catch (err) {
