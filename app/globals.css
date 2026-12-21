@@ -3332,3 +3332,263 @@ html[data-kr-rim='on'] .tool-btn.active {
     flex: 1;
   }
 }
+
+/* ==========================================================================
+   UPROSZCZONE MENU DESKTOP + NATYWNA NAWIGACJA MOBILNA + EKO GPU MOBILE
+   ========================================================================== */
+.nav-more-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.nav-more-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 80;
+  width: 268px;
+  padding: 8px;
+  border-radius: 14px;
+  background: linear-gradient(165deg, rgba(14, 22, 38, 0.98), rgba(6, 10, 18, 0.99));
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.nav-more-item {
+  width: 100%;
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(15, 23, 42, 0.65);
+  color: #F8FAFC;
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: transform 90ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.nav-more-item span {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.nav-more-item small {
+  font-size: 11px;
+  color: #94A3B8;
+}
+
+.nav-more-item:hover,
+.nav-more-item.active {
+  border-color: rgba(96, 165, 250, 0.68);
+  background: linear-gradient(155deg, rgba(37, 99, 235, 0.32), rgba(12, 20, 38, 0.92));
+}
+
+.mobile-menu-trigger,
+.mobile-bottom-nav {
+  display: none;
+}
+
+.dep-noise-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 8px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  background: rgba(8, 13, 24, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  font-size: 11.2px;
+  color: #CBD5E1;
+}
+
+.dep-gpu-pill {
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(8, 14, 26, 0.86);
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  color: #A7F3D0;
+  font-size: 10.8px;
+  font-weight: 700;
+}
+
+.dep-dot.bridge {
+  width: 14px;
+  height: 2px;
+  border-radius: 2px;
+  background: #FDE047;
+  box-shadow: 0 0 8px #FDE047;
+}
+
+.dep-bridge-btn.is-bridge-active {
+  border-color: rgba(253, 224, 71, 0.85) !important;
+  background: linear-gradient(155deg, rgba(245, 158, 11, 0.24), rgba(10, 18, 36, 0.94)) !important;
+  box-shadow: 0 0 18px rgba(253, 224, 71, 0.26) !important;
+}
+
+@media (max-width: 900px) {
+  .topbar-inner {
+    flex-wrap: nowrap;
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .brand {
+    width: auto;
+    flex: 1;
+    min-width: 0;
+    flex-wrap: nowrap;
+  }
+  .brand-sub {
+    display: none;
+  }
+  .nav-tabs,
+  .topbar-actions {
+    display: none;
+  }
+  .mobile-menu-trigger {
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+  .mobile-bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 95;
+    padding: 6px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+    background: rgba(5, 9, 18, 0.97);
+    border-top: 1px solid rgba(148, 163, 184, 0.26);
+    box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.78);
+  }
+  .mobile-nav-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 6px 4px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #94A3B8;
+    font-family: inherit;
+    cursor: pointer;
+    transition: transform 80ms ease, background 120ms ease, color 120ms ease;
+  }
+  .mobile-nav-btn .mnav-ico {
+    font-size: 16px;
+    line-height: 1;
+  }
+  .mobile-nav-btn .mnav-lbl {
+    font-size: 10.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+  .mobile-nav-btn.active {
+    color: #FFFFFF;
+    border-color: rgba(147, 197, 253, 0.55);
+    background: linear-gradient(180deg, rgba(59, 130, 246, 0.42), rgba(29, 78, 216, 0.28));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36);
+  }
+  .mobile-nav-btn:active {
+    transform: translateY(1.5px) scale(0.96);
+  }
+  .mobile-drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 120;
+    background: rgba(2, 4, 10, 0.72);
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding: 10px;
+  }
+  .mobile-drawer-sheet {
+    width: 100%;
+    max-width: 480px;
+    border-radius: 20px 20px 14px 14px;
+    padding: 12px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+    background: linear-gradient(170deg, rgba(16, 24, 42, 0.99), rgba(6, 10, 18, 0.99));
+    border: 1px solid rgba(148, 163, 184, 0.34);
+    box-shadow: 0 -16px 46px rgba(0, 0, 0, 0.88);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .mobile-drawer-handle {
+    width: 42px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.42);
+    margin: 0 auto 2px;
+  }
+  .mobile-drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: #FFFFFF;
+    font-size: 15px;
+  }
+  .mobile-drawer-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .mobile-drawer-tile {
+    text-align: left;
+    padding: 11px 12px;
+    border-radius: 12px;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    background: rgba(15, 23, 42, 0.85);
+    color: #F8FAFC;
+    font-family: inherit;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    cursor: pointer;
+  }
+  .mobile-drawer-tile strong { font-size: 13px; }
+  .mobile-drawer-tile span { font-size: 11px; color: #94A3B8; }
+  .mobile-drawer-tile.active {
+    border-color: rgba(96, 165, 250, 0.72);
+    background: linear-gradient(155deg, rgba(37, 99, 235, 0.34), rgba(12, 20, 38, 0.95));
+  }
+  .mobile-drawer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .mobile-drawer-actions .btn {
+    flex: 1 1 110px;
+  }
+  /* Odsunięcie dolnego widżetu dźwięków i stopki ponad dolny pasek mobilny */
+  #krHapticWidget {
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .disclaimer-footer {
+    padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Odciążenie GPU telefonów: wyłączenie ciężkiego backdrop-filter: blur(22px) na taflach szkła */
+@media (max-width: 768px) {
+  .glass-slab,
+  .topbar,
+  .kr-haptic-panel,
+  .kr-haptic-pill {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: linear-gradient(165deg, rgba(12, 18, 32, 0.95), rgba(6, 10, 18, 0.97)) !important;
+  }
+}

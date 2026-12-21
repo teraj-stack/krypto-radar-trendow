@@ -31,12 +31,10 @@ function rotatePoint(p, rotY, rotX) {
 }
 
 function projectPoint(p, center, rotY, rotX, zoom, w, h) {
-  const shifted = {
-    x: p.x - center.x,
-    y: p.y - center.y,
-    z: p.z - center.z
-  };
-  const r = rotatePoint(shifted, rotY, rotX);
+  const shiftedX = p.x - center.x;
+  const shiftedY = p.y - center.y;
+  const shiftedZ = p.z - center.z;
+  const r = rotatePoint({ x: shiftedX, y: shiftedY, z: shiftedZ }, rotY, rotX);
   const camDist = 3.05;
   const persp = camDist / Math.max(0.55, camDist - r.z);
   const scale = Math.min(w, h) * 0.43 * zoom;
@@ -49,32 +47,64 @@ function projectPoint(p, center, rotY, rotX, zoom, w, h) {
 }
 
 /**
- * Buduje deterministyczną, organiczną rzeźbę siatkową (triangulated wireframe manifold)
- * wokół każdego z 4 klastrów parametrów — w estetyce przesłanej grafiki (opalizujące włókna
- * błękitu, koralu, fioletu i złota + białe wiązki napięciowe pomiędzy klastrami).
+ * Tworzy raz małe (64×64) zcache'owane stemple poświaty (offscreen sprites),
+ * dzięki czemu pętla renderująca nie alokuje dziesiątek gradientów GPU w każdej klatce.
  */
-function buildSculptureGeometry(graph) {
+function buildGlowSprites() {
+  if (typeof document === 'undefined') return {};
+  const specs = {
+    hub: [52, 211, 153],
+    independent: [251, 191, 36],
+    redundant: [148, 163, 184],
+    default: [125, 211, 252],
+    pulse: [186, 230, 253],
+    pulseActive: [167, 243, 208],
+    bridge: [253, 224, 71]
+  };
+  const sprites = {};
+  for (const [key, rgb] of Object.entries(specs)) {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const gctx = c.getContext('2d');
+    if (gctx) {
+      const grad = gctx.createRadialGradient(32, 32, 2, 32, 32, 31);
+      grad.addColorStop(0, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.92)`);
+      grad.addColorStop(0.45, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.34)`);
+      grad.addColorStop(1, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0)`);
+      gctx.fillStyle = grad;
+      gctx.fillRect(0, 0, 64, 64);
+    }
+    sprites[key] = c;
+  }
+  return sprites;
+}
+
+/**
+ * Buduje deterministyczną, organiczną rzeźbę siatkową (triangulated wireframe manifold)
+ * z adaptacyjnym poziomem szczegółowości LOD (`ecoGpu` obniża liczbę krawędzi i nitek o ~65% dla mobilnych GPU).
+ */
+function buildSculptureGeometry(graph, ecoGpu = false) {
   if (!graph?.nodes?.length) return { lobesByNode: new Map(), clusterMeshes: [], filamentSeeds: new Map() };
   const rand = mulberry32(9021077);
   const lobesByNode = new Map();
   const clusterMeshes = [];
 
   const IRIDESCENT_COLORS = [
-    [94, 174, 255],   // ice-blue / sapphire
-    [248, 98, 128],   // coral-red / rose
-    [164, 134, 255],  // violet / lavender
-    [125, 224, 255],  // bright cyan
-    [251, 186, 82],   // warm gold highlight
-    [224, 238, 255]   // fine silver-white ridge
+    [94, 174, 255],
+    [248, 98, 128],
+    [164, 134, 255],
+    [125, 224, 255],
+    [251, 186, 82],
+    [224, 238, 255]
   ];
 
-  // Generowanie wierzchołków organicznej powłoki dla każdego węzła (bogata rzeźba krystaliczna w stylu grafiki)
+  const lobeCount = ecoGpu ? 6 : 12;
   for (const node of graph.nodes) {
     const lobeRadius = 0.105 + (node.precisionPct / 100) * 0.085 + (node.predictiveImpact / 100) * 0.045;
-    const count = 13;
     const verts = [];
-    for (let k = 0; k < count; k++) {
-      const phi = Math.acos(1 - (2 * (k + 0.5)) / count) + (rand() - 0.5) * 0.34;
+    for (let k = 0; k < lobeCount; k++) {
+      const phi = Math.acos(1 - (2 * (k + 0.5)) / lobeCount) + (rand() - 0.5) * 0.34;
       const theta = Math.PI * (1 + Math.sqrt(5)) * k + rand() * 0.85;
       const radialJitter = lobeRadius * (0.62 + rand() * 0.76);
       verts.push({
@@ -89,7 +119,6 @@ function buildSculptureGeometry(graph) {
     lobesByNode.set(node.id, verts);
   }
 
-  // Triangulacja k-najbliższych sąsiadów wewnątrz każdego klastra -> gęsta przestrzenna siatka rzeźbiarska
   for (const cluster of graph.clusters || []) {
     const clusterNodes = graph.nodes.filter((n) => n.cluster === cluster.id);
     const allVerts = [];
@@ -118,11 +147,10 @@ function buildSculptureGeometry(graph) {
         const dx = a.x - b.x;
         const dy = a.y - b.y;
         const dz = a.z - b.z;
-        const d2 = dx * dx + dy * dy + dz * dz;
-        dists.push({ j, d2 });
+        dists.push({ j, d2: dx * dx + dy * dy + dz * dz });
       }
       dists.sort((u, v) => u.d2 - v.d2);
-      const kCount = a.isCore ? 10 : 7;
+      const kCount = ecoGpu ? (a.isCore ? 5 : 3) : a.isCore ? 9 : 6;
       for (let m = 0; m < Math.min(kCount, dists.length); m++) {
         const j = dists[m].j;
         if (dists[m].d2 > 0.24) continue;
@@ -130,7 +158,6 @@ function buildSculptureGeometry(graph) {
         if (seen.has(key)) continue;
         seen.add(key);
 
-        // Opalizująca kolorystyka w stylu przesłanej grafiki (błękit, koral, fiolet, złote akcenty)
         const paletteRoll = rand();
         let rgb = IRIDESCENT_COLORS[0];
         if (cluster.id === 'momentum') {
@@ -147,7 +174,7 @@ function buildSculptureGeometry(graph) {
           a,
           b: allVerts[j],
           rgb,
-          curveBias: (rand() - 0.5) * 0.08,
+          curveBias: ecoGpu ? 0 : (rand() - 0.5) * 0.08,
           weight: a.isCore || allVerts[j].isCore ? 0.95 : 0.62,
           alpha: 0.34 + rand() * 0.42,
           nodeA: a.nodeId,
@@ -162,11 +189,11 @@ function buildSculptureGeometry(graph) {
     });
   }
 
-  // Ziarna wielonitkowych wiązek białych włókien dla linków międzyklastrowych
   const filamentSeeds = new Map();
+  const maxStrands = ecoGpu ? 4 : 9;
   for (const link of graph.links || []) {
     if (link.type !== 'inter') continue;
-    const strandCount = clamp(Math.round(2 + (link.influenceScore / 100) * 8), 2, 10);
+    const strandCount = clamp(Math.round((ecoGpu ? 1 : 2) + (link.influenceScore / 100) * (maxStrands - 1)), 1, maxStrands);
     const srcLobes = lobesByNode.get(link.source) || [];
     const dstLobes = lobesByNode.get(link.target) || [];
     const pairs = [];
@@ -191,18 +218,23 @@ export default function DependencyNetwork3D({
   horizonFilter = 'all',
   minInfluence = 26,
   showLoops = true,
+  showBridges = true,
   highlightIndependent = true,
   showLabels = true,
   autoRotate = true,
   isolateSelected = false,
+  ecoGpu = false,
   selectedNodeId = null,
   activeLoopId = null,
+  activeBridgeId = null,
   onSelectNode,
   fullscreen = false,
   onToggleFullscreen
 }) {
   const canvasRef = useRef(null);
   const wrapRef = useRef(null);
+  const spritesRef = useRef(null);
+  const isVisibleRef = useRef(true);
   const cameraRef = useRef({
     rotY: -0.10,
     rotX: 0.08,
@@ -218,8 +250,9 @@ export default function DependencyNetwork3D({
   const [hoveredNodeId, setHoveredNodeId] = useState(null);
   const [hoverPos, setHoverPos] = useState({ x: 0, y: 0 });
   const [canvasSize, setCanvasSize] = useState({ w: 720, h: 620 });
+  const [isPausedBg, setIsPausedBg] = useState(false);
 
-  const geometry = useMemo(() => buildSculptureGeometry(graph), [graph]);
+  const geometry = useMemo(() => buildSculptureGeometry(graph, ecoGpu), [graph, ecoGpu]);
 
   const nodeById = useMemo(() => {
     const m = new Map();
@@ -232,12 +265,29 @@ export default function DependencyNetwork3D({
     return graph.topLoops.find((l) => l.id === activeLoopId) || null;
   }, [activeLoopId, graph]);
 
-  // Aktualizacja punktu skupienia kamery 3D przy przełączaniu: Pełny zbiór vs Wsobny pojedynczy klaster
+  const activeBridge = useMemo(() => {
+    if (!activeBridgeId || !graph?.interLoopBridges) return null;
+    return graph.interLoopBridges.find((b) => b.id === activeBridgeId) || null;
+  }, [activeBridgeId, graph]);
+
+  const animatedBackboneSet = useMemo(() => {
+    return new Set(graph?.noiseReduction?.animatedBackboneIds || []);
+  }, [graph]);
+
+  // Cache stempli poświaty (tylko 1 raz, 0 alokacji gradientów w pętli FPS)
+  useEffect(() => {
+    spritesRef.current = buildGlowSprites();
+    return () => {
+      spritesRef.current = null;
+    };
+  }, []);
+
+  // Aktualizacja punktu skupienia kamery 3D
   useEffect(() => {
     if (!graph?.nodes?.length) return;
     if (scopeCluster === 'all') {
       cameraRef.current.targetCenter = { x: 0, y: 0.02, z: 0 };
-      cameraRef.current.targetZoom = 1.04;
+      cameraRef.current.targetZoom = 1.06;
       return;
     }
     const members = graph.nodes.filter((n) => n.cluster === scopeCluster);
@@ -249,35 +299,63 @@ export default function DependencyNetwork3D({
     cameraRef.current.targetZoom = 2.08;
   }, [scopeCluster, graph]);
 
-  // Obserwator rozmiaru płótna (responsywny desktop + mobile + fullscreen)
+  // Obserwator rozmiaru + IntersectionObserver (0% GPU/CPU poza widokiem!)
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return undefined;
     const update = () => {
       const rect = el.getBoundingClientRect();
       const w = Math.max(280, Math.round(rect.width));
-      const h = Math.max(380, Math.round(rect.height));
+      const h = Math.max(360, Math.round(rect.height));
       setCanvasSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
     };
     update();
+
+    let ro = null;
     if (typeof ResizeObserver !== 'undefined') {
-      const ro = new ResizeObserver(update);
+      ro = new ResizeObserver(update);
       ro.observe(el);
-      return () => ro.disconnect();
+    } else {
+      window.addEventListener('resize', update);
     }
-    window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
+
+    let io = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      io = new IntersectionObserver(
+        (entries) => {
+          const visible = entries.some((en) => en.isIntersecting);
+          isVisibleRef.current = visible;
+          setIsPausedBg(!visible || document.hidden);
+        },
+        { threshold: 0.04 }
+      );
+      io.observe(el);
+    }
+
+    const onVis = () => {
+      setIsPausedBg(document.hidden || !isVisibleRef.current);
+    };
+    document.addEventListener('visibilitychange', onVis);
+
+    return () => {
+      if (ro) ro.disconnect();
+      else window.removeEventListener('resize', update);
+      if (io) io.disconnect();
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }, [fullscreen]);
 
-  // Główna pętla renderująca 3D (60 FPS, głębokość perspektywiczna, wiązki włókien, pętle)
+  // Główna pętla renderująca 3D z twardym limitem FPS, pauzą poza ekranem/kartą i zwalnianiem bufora RAM/GPU
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !graph?.nodes?.length) return undefined;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return undefined;
 
     let rafId = 0;
-    let startTs = performance.now();
+    const startTs = performance.now();
+    let lastFrameTs = 0;
+    let firstFrameDrawn = false;
 
     const visibleNodeIds = new Set(
       graph.nodes
@@ -296,57 +374,78 @@ export default function DependencyNetwork3D({
       }
     }
 
-    const activeLoopSet = new Set(activeLoop?.nodeIds || []);
+    const activeBridgeNodeSet = new Set(
+      activeBridge ? [...activeBridge.loopANodeIds, ...activeBridge.loopBNodeIds] : []
+    );
+    const activeLoopSet = new Set(
+      activeBridge ? activeBridgeNodeSet : activeLoop?.nodeIds || []
+    );
+
     const topLoopTriads = showLoops
-      ? (activeLoop ? [activeLoop] : (graph.topLoops || []).slice(0, 3)).filter((lp) =>
-          lp.nodeIds.every((id) => visibleNodeIds.has(id))
-        )
+      ? (activeBridge
+          ? (graph.topLoops || []).filter((l) => l.id === activeBridge.loopAId || l.id === activeBridge.loopBId)
+          : activeLoop
+            ? [activeLoop]
+            : (graph.topLoops || []).slice(0, ecoGpu ? 2 : 3)
+        ).filter((lp) => lp.nodeIds.every((id) => visibleNodeIds.has(id)))
       : [];
 
+    const visibleBridges =
+      showBridges && scopeCluster === 'all'
+        ? (activeBridge ? [activeBridge] : (graph.interLoopBridges || []).slice(0, ecoGpu ? 2 : 4))
+        : [];
+
+    const targetFrameMs = ecoGpu ? 42 : 22; // ~24 FPS w trybie Eko Mobile GPU, ~45 FPS na desktopie
+
     const drawFrame = (now) => {
+      if (isPausedBg || document.hidden || !isVisibleRef.current) {
+        rafId = 0;
+        return;
+      }
+
+      if (firstFrameDrawn && now - lastFrameTs < targetFrameMs && !dragRef.current.active) {
+        rafId = requestAnimationFrame(drawFrame);
+        return;
+      }
+      lastFrameTs = now;
+      firstFrameDrawn = true;
+
       const elapsed = Math.max(0, (now - startTs) / 1000);
       const cam = cameraRef.current;
 
-      // Płynne doganianie celu kamery (zoom / centrum klastra)
-      cam.center.x += (cam.targetCenter.x - cam.center.x) * 0.085;
-      cam.center.y += (cam.targetCenter.y - cam.center.y) * 0.085;
-      cam.center.z += (cam.targetCenter.z - cam.center.z) * 0.085;
-      cam.zoom += (cam.targetZoom - cam.zoom) * 0.085;
+      cam.center.x += (cam.targetCenter.x - cam.center.x) * 0.11;
+      cam.center.y += (cam.targetCenter.y - cam.center.y) * 0.11;
+      cam.center.z += (cam.targetCenter.z - cam.center.z) * 0.11;
+      cam.zoom += (cam.targetZoom - cam.zoom) * 0.11;
 
       if (autoRotate && !dragRef.current.active) {
         if (!cam.userDragged && scopeCluster === 'all') {
-          // Delikatny oddech paralaksy 3D bez zakrywania bocznych klastrów profilem
-          cam.rotY = cam.baseRotY + Math.sin(elapsed * 0.42) * 0.24;
-          cam.rotX = 0.08 + Math.cos(elapsed * 0.31) * 0.07;
+          cam.rotY = cam.baseRotY + Math.sin(elapsed * 0.40) * 0.24;
+          cam.rotX = 0.08 + Math.cos(elapsed * 0.30) * 0.07;
         } else {
-          cam.rotY += 0.0022;
+          cam.rotY += ecoGpu ? 0.004 : 0.0024;
         }
       }
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, ecoGpu ? 1.2 : 1.7);
       const { w, h } = canvasSize;
-      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-        canvas.width = Math.round(w * dpr);
-        canvas.height = Math.round(h * dpr);
+      const targetW = Math.round(w * dpr);
+      const targetH = Math.round(h * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
       }
 
       ctx.save();
-      ctx.scale(dpr, dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // 1. Głębokie matowe grafitowo-czarne tło w ramie architektonicznej (jak w przesłanej grafice)
-      const bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.45, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
-      bgGrad.addColorStop(0, '#12151C');
-      bgGrad.addColorStop(0.58, '#0A0C10');
-      bgGrad.addColorStop(1, '#040507');
-      ctx.fillStyle = bgGrad;
+      // 1. Głębokie matowe grafitowe tło ramy
+      ctx.fillStyle = '#090B0F';
       ctx.fillRect(0, 0, w, h);
-
-      // Subtelna matowa głębia i winieta ramy
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
       ctx.lineWidth = 1;
       ctx.strokeRect(10.5, 10.5, w - 21, h - 21);
 
-      // Projekcja wszystkich węzłów
       const projMap = new Map();
       const projectedList = [];
       for (const node of graph.nodes) {
@@ -357,12 +456,15 @@ export default function DependencyNetwork3D({
         }
       }
 
-      // 2. Białe wiązki napięciowe (inter-cluster tension filaments) — rdzeń estetyki przesłanej grafiki!
+      const sprites = spritesRef.current || {};
+
+      // 2. Białe wiązki napięciowe między klastrami + animowane impulsy na najsilniejszym szkielecie
       if (scopeCluster === 'all') {
         const interLinks = (graph.links || []).filter(
           (l) => l.type === 'inter' && l.influenceScore >= minInfluence
         );
 
+        let pulseIdx = 0;
         for (const link of interLinks) {
           const srcNode = nodeById.get(link.source);
           const dstNode = nodeById.get(link.target);
@@ -373,30 +475,32 @@ export default function DependencyNetwork3D({
             srcNode.dominantHorizon === horizonFilter ||
             dstNode.dominantHorizon === horizonFilter;
 
-          const isFocused =
-            !focusNodeId ||
-            link.source === focusNodeId ||
-            link.target === focusNodeId;
-
+          const isFocused = !focusNodeId || link.source === focusNodeId || link.target === focusNodeId;
           const inActiveLoop =
-            activeLoopSet.size > 0 &&
-            activeLoopSet.has(link.source) &&
-            activeLoopSet.has(link.target);
+            activeLoopSet.size > 0 && activeLoopSet.has(link.source) && activeLoopSet.has(link.target);
+          const isActiveBridgeLink = activeBridge && activeBridge.bridgeLinkId === link.id;
 
           const strengthNorm = clamp((link.influenceScore - minInfluence) / Math.max(12, 95 - minInfluence), 0.14, 1);
           let baseAlpha = 0.18 + strengthNorm * 0.62;
           if (!horizonMatch) baseAlpha *= 0.16;
           if (focusNodeId && !isFocused) baseAlpha *= 0.14;
           if (focusNodeId && isFocused) baseAlpha = Math.min(0.96, baseAlpha * 1.65);
-          if (activeLoopSet.size > 0 && !inActiveLoop) baseAlpha *= 0.16;
-          if (inActiveLoop) baseAlpha = 0.96;
+          if (activeLoopSet.size > 0 && !inActiveLoop && !isActiveBridgeLink) baseAlpha *= 0.14;
+          if (inActiveLoop || isActiveBridgeLink) baseAlpha = 0.96;
 
           const strands = geometry.filamentSeeds.get(link.id) || [{ aVert: null, bVert: null, alphaScale: 1 }];
+          let pSrcMain = null;
+          let pDstMain = null;
 
           for (let s = 0; s < strands.length; s++) {
             const st = strands[s];
-            const pA = projectPoint(st.aVert || srcNode.pos, cam.center, cam.rotY, cam.rotX, cam.zoom, w, h);
-            const pB = projectPoint(st.bVert || dstNode.pos, cam.center, cam.rotY, cam.rotX, cam.zoom, w, h);
+            const pA = st.aVert ? projectPoint(st.aVert, cam.center, cam.rotY, cam.rotX, cam.zoom, w, h) : projMap.get(link.source);
+            const pB = st.bVert ? projectPoint(st.bVert, cam.center, cam.rotY, cam.rotX, cam.zoom, w, h) : projMap.get(link.target);
+            if (!pA || !pB) continue;
+            if (s === 0) {
+              pSrcMain = pA;
+              pDstMain = pB;
+            }
             const depthFade = clamp(0.68 + ((pA.depth + pB.depth) * 0.5) * 0.35, 0.35, 1.15);
             const alpha = clamp(baseAlpha * st.alphaScale * depthFade, 0.02, 0.95);
 
@@ -404,7 +508,11 @@ export default function DependencyNetwork3D({
             ctx.moveTo(pA.sx, pA.sy);
             ctx.lineTo(pB.sx, pB.sy);
 
-            if (inActiveLoop) {
+            if (isActiveBridgeLink) {
+              ctx.strokeStyle = `rgba(253, 224, 71, ${alpha})`;
+              ctx.lineWidth = s === 0 ? 2.4 : 0.95;
+              ctx.setLineDash([]);
+            } else if (inActiveLoop) {
               ctx.strokeStyle = `rgba(110, 231, 183, ${alpha})`;
               ctx.lineWidth = s === 0 ? 1.8 : 0.8;
               ctx.setLineDash([]);
@@ -413,22 +521,40 @@ export default function DependencyNetwork3D({
               ctx.lineWidth = s === 0 ? 0.95 + strengthNorm * 0.65 : 0.45;
               ctx.setLineDash([4, 4]);
             } else {
-              // Czyste świetliste białe / perłowe włókna łączące klastry
               ctx.strokeStyle = `rgba(242, 247, 255, ${alpha})`;
               ctx.lineWidth = s === 0 ? 0.72 + strengthNorm * 1.15 : 0.36 + strengthNorm * 0.42;
               ctx.setLineDash([]);
             }
             ctx.stroke();
           }
+
+          // Animowany pakiet światła WYŁĄCZNIE na najsilniejszych wiązkach szkieletu (po wyciszeniu szumu)
+          if (
+            pSrcMain &&
+            pDstMain &&
+            animatedBackboneSet.has(link.id) &&
+            horizonMatch &&
+            (!focusNodeId || isFocused) &&
+            pulseIdx < (ecoGpu ? 6 : 12)
+          ) {
+            const t = (((elapsed * 0.36 + pulseIdx * 0.19) % 1) + 1) % 1;
+            const px = pSrcMain.sx + (pDstMain.sx - pSrcMain.sx) * t;
+            const py = pSrcMain.sy + (pDstMain.sy - pSrcMain.sy) * t;
+            if (sprites.pulse) {
+              ctx.drawImage(sprites.pulse, px - 6, py - 6, 12, 12);
+            }
+            pulseIdx++;
+          }
         }
         ctx.setLineDash([]);
       }
 
-      // 3. Organiczne opalizujące siatki 3D każdego klastra (wireframe sculpture manifolds)
+      // 3. Organiczne opalizujące siatki 3D każdego klastra
       for (const mesh of geometry.clusterMeshes) {
         if (scopeCluster !== 'all' && mesh.clusterId !== scopeCluster) continue;
         const clusterDimmed =
-          activeLoopSet.size > 0 &&
+          activeLoop &&
+          !activeBridge &&
           !activeLoop.clusters.includes(mesh.clusterId);
 
         for (const edge of mesh.edges) {
@@ -446,17 +572,21 @@ export default function DependencyNetwork3D({
 
           const [r, g, b] = edge.rgb;
           ctx.beginPath();
-          const mx = (pA.sx + pB.sx) * 0.5 + (pB.sy - pA.sy) * edge.curveBias;
-          const my = (pA.sy + pB.sy) * 0.5 - (pB.sx - pA.sx) * edge.curveBias;
           ctx.moveTo(pA.sx, pA.sy);
-          ctx.quadraticCurveTo(mx, my, pB.sx, pB.sy);
+          if (edge.curveBias === 0) {
+            ctx.lineTo(pB.sx, pB.sy);
+          } else {
+            const mx = (pA.sx + pB.sx) * 0.5 + (pB.sy - pA.sy) * edge.curveBias;
+            const my = (pA.sy + pB.sy) * 0.5 - (pB.sx - pA.sx) * edge.curveBias;
+            ctx.quadraticCurveTo(mx, my, pB.sx, pB.sy);
+          }
           ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${clamp(alpha, 0.04, 0.88)})`;
           ctx.lineWidth = edge.weight * (scopeCluster === 'all' ? 0.85 : 1.08);
           ctx.stroke();
         }
       }
 
-      // 4. Wyraźne linki wsobne (intra-cluster) między realnymi sub-parametrami
+      // 4. Linki wsobne (intra-cluster)
       const intraLinks = (graph.links || []).filter(
         (l) =>
           l.type === 'intra' &&
@@ -472,9 +602,7 @@ export default function DependencyNetwork3D({
 
         const isFocused = !focusNodeId || link.source === focusNodeId || link.target === focusNodeId;
         const inActiveLoop =
-          activeLoopSet.size > 0 &&
-          activeLoopSet.has(link.source) &&
-          activeLoopSet.has(link.target);
+          activeLoopSet.size > 0 && activeLoopSet.has(link.source) && activeLoopSet.has(link.target);
         const sNorm = clamp(link.influenceScore / 95, 0.15, 1);
 
         let alpha = (scopeCluster === 'all' ? 0.24 : 0.45) + sNorm * 0.48;
@@ -494,30 +622,25 @@ export default function DependencyNetwork3D({
         ctx.stroke();
       }
 
-      // 5. Pętle wzmacniające (triady 3D z subtelną poświatą i impulsem przepływu)
+      // 5. Pętle wzmacniające (triady 3D)
       for (let li = 0; li < topLoopTriads.length; li++) {
         const lp = topLoopTriads[li];
         const pts = lp.nodeIds.map((id) => projMap.get(id)).filter(Boolean);
         if (pts.length !== 3) continue;
-        const isExplicit = activeLoop?.id === lp.id;
+        const isExplicit = activeLoop?.id === lp.id || Boolean(activeBridge);
 
         ctx.beginPath();
         ctx.moveTo(pts[0].sx, pts[0].sy);
         ctx.lineTo(pts[1].sx, pts[1].sy);
         ctx.lineTo(pts[2].sx, pts[2].sy);
         ctx.closePath();
-        ctx.fillStyle = isExplicit
-          ? 'rgba(52, 211, 153, 0.16)'
-          : 'rgba(96, 165, 250, 0.055)';
+        ctx.fillStyle = isExplicit ? 'rgba(52, 211, 153, 0.15)' : 'rgba(96, 165, 250, 0.05)';
         ctx.fill();
-        ctx.strokeStyle = isExplicit
-          ? 'rgba(110, 231, 183, 0.92)'
-          : 'rgba(125, 211, 252, 0.46)';
-        ctx.lineWidth = isExplicit ? 2.1 : 1.1;
+        ctx.strokeStyle = isExplicit ? 'rgba(110, 231, 183, 0.92)' : 'rgba(125, 211, 252, 0.44)';
+        ctx.lineWidth = isExplicit ? 2.1 : 1.05;
         ctx.stroke();
 
-        // Impuls światła wędrujący po obwodzie pętli (czytelna sygnalizacja pętli sprzężenia zwrotnego)
-        const segFloat = (((elapsed * 0.55 + li * 0.33) % 1) + 1) % 1 * 3;
+        const segFloat = ((((elapsed * 0.52 + li * 0.33) % 1) + 1) % 1) * 3;
         const segIdx = Math.floor(segFloat) % 3;
         const segT = segFloat - Math.floor(segFloat);
         const fromPt = pts[segIdx];
@@ -525,17 +648,41 @@ export default function DependencyNetwork3D({
         if (!fromPt || !toPt) continue;
         const px = fromPt.sx + (toPt.sx - fromPt.sx) * segT;
         const py = fromPt.sy + (toPt.sy - fromPt.sy) * segT;
-
-        const pulseGrad = ctx.createRadialGradient(px, py, 0, px, py, isExplicit ? 9 : 6);
-        pulseGrad.addColorStop(0, isExplicit ? 'rgba(167, 243, 208, 1)' : 'rgba(186, 230, 253, 0.9)');
-        pulseGrad.addColorStop(1, 'rgba(52, 211, 153, 0)');
-        ctx.fillStyle = pulseGrad;
-        ctx.beginPath();
-        ctx.arc(px, py, isExplicit ? 9 : 6, 0, Math.PI * 2);
-        ctx.fill();
+        const spr = isExplicit ? sprites.pulseActive : sprites.pulse;
+        if (spr) {
+          const sz = isExplicit ? 18 : 12;
+          ctx.drawImage(spr, px - sz / 2, py - sz / 2, sz, sz);
+        }
       }
 
-      // 6. Sortowanie węzłów od najdalszych do najbliższych (painter's algorithm)
+      // 5b. Długodystansowe mosty pomiędzy samymi pętlami (złoto-cyjanowe impulsy dwukierunkowe)
+      for (let bi = 0; bi < visibleBridges.length; bi++) {
+        const br = visibleBridges[bi];
+        const pA = projMap.get(br.bridgeFromId);
+        const pB = projMap.get(br.bridgeToId);
+        if (!pA || !pB) continue;
+        const isExplicit = activeBridge?.id === br.id;
+
+        ctx.beginPath();
+        const mx = (pA.sx + pB.sx) * 0.5 + (pB.sy - pA.sy) * 0.08;
+        const my = (pA.sy + pB.sy) * 0.5 - (pB.sx - pA.sx) * 0.08;
+        ctx.moveTo(pA.sx, pA.sy);
+        ctx.quadraticCurveTo(mx, my, pB.sx, pB.sy);
+        ctx.strokeStyle = isExplicit ? 'rgba(253, 224, 71, 0.95)' : 'rgba(253, 224, 71, 0.42)';
+        ctx.lineWidth = isExplicit ? 2.4 : 1.2;
+        ctx.stroke();
+
+        const t = (((elapsed * 0.44 + bi * 0.27) % 1) + 1) % 1;
+        const inv = 1 - t;
+        const bx = inv * inv * pA.sx + 2 * inv * t * mx + t * t * pB.sx;
+        const by = inv * inv * pA.sy + 2 * inv * t * my + t * t * pB.sy;
+        if (sprites.bridge) {
+          const bsz = isExplicit ? 20 : 14;
+          ctx.drawImage(sprites.bridge, bx - bsz / 2, by - bsz / 2, bsz, bsz);
+        }
+      }
+
+      // 6. Węzły 3D sortowane wg głębokości (z użyciem stempli poświaty zamiast gradientów GPU)
       projectedList.sort((a, b) => a.depth - b.depth);
       projectedNodesRef.current = projectedList;
 
@@ -549,33 +696,29 @@ export default function DependencyNetwork3D({
         const isIndep = highlightIndependent && node.aiRole === 'independent';
 
         const baseR = (3.4 + (node.predictiveImpact / 100) * 4.4) * clamp(persp, 0.72, 1.38);
-        const r = isSelected || isHovered ? baseR * 1.42 : baseR;
+        const r = isSelected || isHovered ? baseR * 1.38 : baseR;
 
         let alpha = 0.92;
         if (!horizonMatch) alpha *= 0.26;
         if (focusNodeId && !isNeighbor) alpha *= 0.22;
         if (activeLoopSet.size > 0 && !isInLoop) alpha *= 0.25;
 
-        // Zewnętrzna poświata roli AI (Hub / Kotwica niezależna / Pętla / Zwykły)
-        const haloColor =
+        const spriteKey =
           node.aiRole === 'hub'
-            ? [52, 211, 153]
+            ? 'hub'
             : isIndep
-              ? [251, 191, 36]
+              ? 'independent'
               : node.aiRole === 'redundant'
-                ? [148, 163, 184]
-                : [125, 211, 252];
+                ? 'redundant'
+                : 'default';
+        const spr = sprites[spriteKey];
+        if (spr) {
+          const haloD = r * (isSelected || isHovered || isInLoop ? 6.2 : 4.5);
+          ctx.globalAlpha = alpha * 0.85;
+          ctx.drawImage(spr, sx - haloD / 2, sy - haloD / 2, haloD, haloD);
+          ctx.globalAlpha = 1;
+        }
 
-        const haloR = r * (isSelected || isHovered || isInLoop ? 3.2 : 2.3);
-        const glow = ctx.createRadialGradient(sx, sy, r * 0.2, sx, sy, haloR);
-        glow.addColorStop(0, `rgba(${haloColor[0]}, ${haloColor[1]}, ${haloColor[2]}, ${alpha * 0.78})`);
-        glow.addColorStop(1, `rgba(${haloColor[0]}, ${haloColor[1]}, ${haloColor[2]}, 0)`);
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(sx, sy, haloR, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Pierścień dla kotwic niezależnych (łatwe wizualne odróżnienie parametrów niezależnych dla AI)
         if (isIndep) {
           ctx.save();
           ctx.translate(sx, sy);
@@ -587,12 +730,12 @@ export default function DependencyNetwork3D({
           ctx.restore();
         }
 
-        // Perłowy rdzeń węzła 3D
-        const coreGrad = ctx.createRadialGradient(sx - r * 0.3, sy - r * 0.3, 0.5, sx, sy, r);
-        coreGrad.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
-        coreGrad.addColorStop(0.55, `rgba(${haloColor[0]}, ${haloColor[1]}, ${haloColor[2]}, ${alpha})`);
-        coreGrad.addColorStop(1, `rgba(15, 23, 42, ${alpha * 0.95})`);
-        ctx.fillStyle = coreGrad;
+        ctx.fillStyle =
+          node.aiRole === 'hub'
+            ? `rgba(167, 243, 208, ${alpha})`
+            : isIndep
+              ? `rgba(254, 240, 138, ${alpha})`
+              : `rgba(226, 242, 255, ${alpha})`;
         ctx.beginPath();
         ctx.arc(sx, sy, r, 0, Math.PI * 2);
         ctx.fill();
@@ -616,7 +759,6 @@ export default function DependencyNetwork3D({
         return true;
       };
 
-      // Najpierw podpisy 4 wielkich parametrów (klastrów) w trybie pełnym
       if (scopeCluster === 'all') {
         ctx.font = '700 11px "Plus Jakarta Sans", system-ui, sans-serif';
         for (const cl of graph.clusters || []) {
@@ -624,13 +766,13 @@ export default function DependencyNetwork3D({
           if (!members.length) continue;
           const avgX = members.reduce((a, p) => a + p.sx, 0) / members.length;
           const minY = Math.min(...members.map((p) => p.sy)) - 18;
-          const text = `${cl.shortName} · ${cl.horizonTag}`;
+          const text = ecoGpu ? cl.shortName : `${cl.shortName} · ${cl.horizonTag}`;
           const tw = ctx.measureText(text).width + 16;
           const bx = clamp(avgX - tw / 2, 14, w - tw - 14);
           const by = clamp(minY - 12, 16, h - 36);
           placedBoxes.push({ x: bx - 2, y: by - 2, w: tw + 4, h: 24 });
 
-          ctx.fillStyle = 'rgba(7, 11, 20, 0.82)';
+          ctx.fillStyle = 'rgba(7, 11, 20, 0.84)';
           ctx.strokeStyle = cl.palette.primary;
           ctx.lineWidth = 1;
           ctx.beginPath();
@@ -644,7 +786,6 @@ export default function DependencyNetwork3D({
       }
 
       if (showLabels || focusNodeId || activeLoopSet.size > 0) {
-        // Priorytet: najpierw wybrane/najechanie/pętla, potem huby i kotwice niezależne
         const labelCandidates = [...projectedList].sort((a, b) => {
           const score = (it) =>
             (it.node.id === selectedNodeId || it.node.id === hoveredNodeId ? 1000 : 0) +
@@ -655,7 +796,11 @@ export default function DependencyNetwork3D({
         });
 
         ctx.font = '600 10.5px "Plus Jakarta Sans", system-ui, sans-serif';
+        const maxLabels = ecoGpu && scopeCluster === 'all' ? 8 : 24;
+        let placedCount = 0;
+
         for (const item of labelCandidates) {
+          if (placedCount >= maxLabels) break;
           const { node, sx, sy } = item;
           const mustShow =
             node.id === selectedNodeId ||
@@ -673,6 +818,7 @@ export default function DependencyNetwork3D({
 
           if (!mustShow && !canPlace(bx, by, tw + 4, bh + 3)) continue;
           if (mustShow) placedBoxes.push({ x: bx, y: by, w: tw, h: bh });
+          placedCount++;
 
           ctx.fillStyle =
             node.id === selectedNodeId || node.id === hoveredNodeId
@@ -699,8 +845,12 @@ export default function DependencyNetwork3D({
       rafId = requestAnimationFrame(drawFrame);
     };
 
-    rafId = requestAnimationFrame(drawFrame);
-    return () => cancelAnimationFrame(rafId);
+    if (!isPausedBg) {
+      rafId = requestAnimationFrame(drawFrame);
+    }
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+    };
   }, [
     graph,
     geometry,
@@ -709,17 +859,33 @@ export default function DependencyNetwork3D({
     horizonFilter,
     minInfluence,
     showLoops,
+    showBridges,
     highlightIndependent,
     showLabels,
     autoRotate,
     isolateSelected,
+    ecoGpu,
     selectedNodeId,
     hoveredNodeId,
     activeLoop,
-    canvasSize
+    activeBridge,
+    animatedBackboneSet,
+    canvasSize,
+    isPausedBg
   ]);
 
-  // Niepasywny listener kółka myszy (eliminuje ostrzeżenie "Unable to preventDefault inside passive event listener")
+  // Zwolnienie pamięci bufora GPU przy odmontowaniu komponentu
+  useEffect(() => {
+    const c = canvasRef.current;
+    return () => {
+      if (c) {
+        c.width = 0;
+        c.height = 0;
+      }
+    };
+  }, []);
+
+  // Niepasywny listener kółka myszy
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
@@ -739,7 +905,7 @@ export default function DependencyNetwork3D({
     const x = clientX - rect.left;
     const y = clientY - rect.top;
     let best = null;
-    let bestD = 22;
+    let bestD = 24;
     for (const item of projectedNodesRef.current) {
       const d = Math.hypot(item.sx - x, item.sy - y);
       if (d < bestD) {
@@ -820,14 +986,17 @@ export default function DependencyNetwork3D({
   const hoveredNode = hoveredNodeId ? nodeById.get(hoveredNodeId) : null;
 
   return (
-    <div
-      ref={wrapRef}
-      className={`dep3d-stage ${fullscreen ? 'is-fullscreen' : ''}`}
-    >
+    <div ref={wrapRef} className={`dep3d-stage ${fullscreen ? 'is-fullscreen' : ''}`}>
       <canvas
         ref={canvasRef}
         className="dep3d-canvas"
-        style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none', cursor: dragRef.current.active ? 'grabbing' : hoveredNode ? 'pointer' : 'grab' }}
+        style={{
+          width: '100%',
+          height: '100%',
+          display: 'block',
+          touchAction: 'none',
+          cursor: dragRef.current.active ? 'grabbing' : hoveredNode ? 'pointer' : 'grab'
+        }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -835,8 +1004,11 @@ export default function DependencyNetwork3D({
         onPointerLeave={() => { if (!dragRef.current.active) setHoveredNodeId(null); }}
       />
 
-      {/* Pływające narzędzia kamery 3D w prawym górnym rogu rzeźby */}
+      {/* Pływające narzędzia kamery 3D */}
       <div className="dep3d-cam-bar">
+        <span className="dep-gpu-pill" title="Animacja wstrzymuje się automatycznie poza ekranem i w nieaktywnej karcie (0% CPU/GPU w tle)">
+          {ecoGpu ? '🌿 Eko GPU (24 fps)' : '⚡ 3D (45 fps)'}
+        </span>
         <button type="button" className="tool-btn" onClick={() => zoomBy(1.18)} title="Przybliż widok 3D">
           ＋
         </button>
@@ -844,7 +1016,7 @@ export default function DependencyNetwork3D({
           −
         </button>
         <button type="button" className="tool-btn" onClick={resetCamera} title="Resetuj kamerę 3D">
-          ↺ Reset 3D
+          ↺ Reset
         </button>
         {onToggleFullscreen && (
           <button
@@ -853,21 +1025,21 @@ export default function DependencyNetwork3D({
             onClick={onToggleFullscreen}
             title={fullscreen ? 'Zamknij pełny ekran 3D' : 'Otwórz diagram 3D na pełnym ekranie'}
           >
-            {fullscreen ? '✕ Zamknij pełny ekran' : '⛶ Pełny ekran 3D'}
+            {fullscreen ? '✕ Zamknij' : '⛶ Pełny ekran'}
           </button>
         )}
       </div>
 
-      {/* Subtelna legenda kodowania przestrzennego na dole rzeźby */}
+      {/* Legenda kodowania przestrzennego */}
       <div className="dep3d-legend">
-        <span><i className="dep-dot hub" /> Hub AI (główny węzeł)</span>
-        <span><i className="dep-dot indep" /> ◆ Kotwica niezależna (rozdzielić w AI)</span>
-        <span><i className="dep-dot wire" /> Białe wiązki = silny wpływ między klastrami</span>
-        <span><i className="dep-dot loop" /> Pętla wzmacniająca (triada 3D)</span>
-        <span className="dep-hint">Przeciągnij, aby obracać 3D · Kliknij węzeł, aby odizolować linki</span>
+        <span><i className="dep-dot hub" /> Hub AI</span>
+        <span><i className="dep-dot indep" /> ◆ Kotwica niezależna</span>
+        <span><i className="dep-dot wire" /> Białe wiązki = silny wpływ</span>
+        <span><i className="dep-dot loop" /> Pętla 3D</span>
+        <span><i className="dep-dot bridge" /> Most między pętlami</span>
+        <span className="dep-hint">Przeciągnij, aby obracać 3D · 0% GPU poza ekranem</span>
       </div>
 
-      {/* Tooltip pomiarowy po najechaniu na węzeł */}
       {hoveredNode && (
         <div
           className="dep3d-tooltip"

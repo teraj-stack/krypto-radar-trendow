@@ -18,6 +18,8 @@ import {
   drawAccuracyTrend3D,
   drawSp500VsBtc3D,
   drawCycleWave3D,
+  drawAcceleration3D,
+  computeMotionKinematics,
   QUICK_PAD,
   DETAIL_PAD,
   makeSparklinePoints,
@@ -144,7 +146,7 @@ export default function KryptoRadarApp() {
 
   // Rozciąganie wykresów RSI, MACD, Średnich kroczących i Oscylatora Cykli (domyślnie rozciągnięte 280px, aby linie nigdy się nie zlewały)
   const [indicatorScale, setIndicatorScale] = useState('tall'); // 'normal' (220px) | 'tall' (280px) | 'max' (360px)
-  const [expandedInd, setExpandedInd] = useState({ rsi: false, macd: false, ma: false, cycle: false });
+  const [expandedInd, setExpandedInd] = useState({ rsi: false, macd: false, ma: false, accel: false, cycle: false });
 
   // Autonomiczny lokalny model AI, samouczenie i dzienne raporty e-mail (próg 80%, 3 dni z rzędu)
   const [aiStatus, setAiStatus] = useState(null);
@@ -173,6 +175,8 @@ export default function KryptoRadarApp() {
   const [loginMessage, setLoginMessage] = useState('');
   const [loginMinProb, setLoginMinProb] = useState(60);
   const [loginAlertsEnabled, setLoginAlertsEnabled] = useState(true);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
   const [divScanData, setDivScanData] = useState(null);
   const [divScanLoading, setDivScanLoading] = useState(false);
@@ -214,6 +218,7 @@ export default function KryptoRadarApp() {
   const quickRsiRef = useRef(null);
   const quickMacdRef = useRef(null);
   const quickMaRef = useRef(null);
+  const quickAccelRef = useRef(null);
   const newsDonutRef = useRef(null);
 
   const detailStageRef = useRef(null);
@@ -223,6 +228,7 @@ export default function KryptoRadarApp() {
   const detailRsiRef = useRef(null);
   const detailMacdRef = useRef(null);
   const detailMaRef = useRef(null);
+  const detailAccelRef = useRef(null);
   const detailCycleRef = useRef(null);
   const detailWavesRef = useRef(null);
   const detailRadarRef = useRef(null);
@@ -624,6 +630,8 @@ export default function KryptoRadarApp() {
   useEffect(() => {
     if (!autoRefresh) return undefined;
     const id = window.setInterval(() => {
+      // 0% zużycia CPU/sieci i baterii, gdy karta przeglądarki lub ekran telefonu jest w tle
+      if (typeof document !== 'undefined' && document.hidden) return;
       loadOverview(true);
       if (activeTab === 'detail' && selectedCoinId) {
         loadCoinDetail(selectedCoinId, interval, rangeDays);
@@ -984,6 +992,7 @@ export default function KryptoRadarApp() {
           drawRsi3D(quickRsiRef.current, mi.rsi, sharedOpts);
           drawMacd3D(quickMacdRef.current, mi.macd, mi.signal, mi.histogram, sharedOpts);
           drawMovingAverages3D(quickMaRef.current, mi.prices, mi.ema9, mi.ema21, mi.ema50, sharedOpts);
+          drawAcceleration3D(quickAccelRef.current, mi.prices, sharedOpts);
         }
       }
       const sum = overview.marketPulse.newsSummary;
@@ -1040,6 +1049,7 @@ export default function KryptoRadarApp() {
       drawRsi3D(detailRsiRef.current, ind.rsi, sharedDetailOpts);
       drawMacd3D(detailMacdRef.current, ind.macd, ind.signal, ind.histogram, sharedDetailOpts);
       drawMovingAverages3D(detailMaRef.current, ind.prices, ind.ema9, ind.ema21, ind.ema50, sharedDetailOpts);
+      drawAcceleration3D(detailAccelRef.current, ind.prices, sharedDetailOpts);
       if (showCycleWave && ind.cycleWave) {
         drawCycleWave3D(detailCycleRef.current, ind.cycleWave, sharedDetailOpts);
       }
@@ -1155,10 +1165,12 @@ export default function KryptoRadarApp() {
         detailRsiRef.current,
         detailMacdRef.current,
         detailMaRef.current,
+        detailAccelRef.current,
         quickCanvasRef.current,
         quickRsiRef.current,
         quickMacdRef.current,
-        quickMaRef.current
+        quickMaRef.current,
+        quickAccelRef.current
       ].forEach((el) => {
         if (el) ro.observe(el);
       });
@@ -1611,14 +1623,10 @@ export default function KryptoRadarApp() {
 
           <nav className="nav-tabs" role="tablist" aria-label="Widoki aplikacji">
             {[
-              ['radar', 'Radar okazji 3D', 'Radar okazji 3D i AI zbiorczy'],
-              ['detail', 'Profil cenowy 3D', 'Pełnoszerokościowy profil ceny, Fibonacci i wskaźniki'],
+              ['radar', 'Radar 3D', 'Radar okazji 3D i AI zbiorczy'],
+              ['detail', 'Profil 3D', 'Pełnoszerokościowy profil ceny, Fibonacci i wskaźniki'],
               ['dependencies', 'Zależności 3D', 'Przestrzenna sieć zależności parametrów, pętle 3D i mapa cech AI'],
-              ['crypto321', '321 Crypto', 'Recenzje 20 ostatnich filmów kanału 321 Crypto'],
-              ['ec', 'EC', 'Encyklopedia Kryptowalut — recenzje 20 ostatnich filmów'],
-              ['alerts', triggeredCount ? `Backtest i Alerty (${triggeredCount})` : 'Backtest i Alerty', 'Backtest i alerty wybić'],
-              ['exchanges', '5 legalnych giełd', '5 giełd MiCA i portfel'],
-              ['top100', 'Ranking Top 100', 'Pełny ranking 100 największych kryptowalut']
+              ['alerts', triggeredCount ? `Alerty AI (${triggeredCount})` : 'Alerty AI', 'Backtest, alerty wybić i logowanie e-mail']
             ].map(([key, label, tip]) => (
               <button
                 key={key}
@@ -1626,12 +1634,71 @@ export default function KryptoRadarApp() {
                 role="tab"
                 aria-selected={activeTab === key}
                 title={tip}
-                onClick={() => navigateTab(key)}
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  navigateTab(key);
+                }}
               >
                 {label}
               </button>
             ))}
+
+            {/* Kompaktowe menu „Więcej” dla pozostałych 4 modułów — utrzymuje pasek w 1 czytelnym wierszu */}
+            <div className="nav-more-wrap">
+              {(() => {
+                const secondaryTabs = [
+                  ['crypto321', '🎬 321 Crypto (20)', 'Recenzje 20 ostatnich filmów kanału 321 Crypto'],
+                  ['ec', '📚 EC Encyklopedia', 'Encyklopedia Kryptowalut — recenzje 20 filmów'],
+                  ['exchanges', '🏦 5 giełd MiCA', '5 legalnych giełd UE i portfel'],
+                  ['top100', '🏆 Ranking Top 100', 'Pełny ranking 100 największych kryptowalut']
+                ];
+                const activeSec = secondaryTabs.find(([k]) => k === activeTab);
+                return (
+                  <>
+                    <button
+                      type="button"
+                      className={`nav-tab ${activeSec || moreMenuOpen ? 'active' : ''}`}
+                      aria-expanded={moreMenuOpen}
+                      aria-haspopup="menu"
+                      onClick={() => setMoreMenuOpen((v) => !v)}
+                      title="Pozostałe podstrony: 321 Crypto, EC, 5 giełd MiCA, Ranking Top 100"
+                    >
+                      {activeSec ? `${TAB_LABELS[activeTab]} ▾` : 'Więcej ▾'}
+                    </button>
+                    {moreMenuOpen && (
+                      <div className="nav-more-menu" role="menu">
+                        {secondaryTabs.map(([key, label, tip]) => (
+                          <button
+                            key={key}
+                            type="button"
+                            role="menuitem"
+                            className={`nav-more-item ${activeTab === key ? 'active' : ''}`}
+                            title={tip}
+                            onClick={() => {
+                              setMoreMenuOpen(false);
+                              navigateTab(key);
+                            }}
+                          >
+                            <span>{label}</span>
+                            <small>{tip}</small>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
           </nav>
+
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm mobile-menu-trigger"
+            onClick={() => setMobileDrawerOpen(true)}
+            aria-label="Otwórz pełne menu aplikacji"
+          >
+            ☰ Menu
+          </button>
 
           <div className="topbar-actions">
             <span className="status-pill">{statusText}</span>
@@ -1661,19 +1728,19 @@ export default function KryptoRadarApp() {
                 onClick={openEmailLoginModal}
                 title="Zaloguj się przez e-mail (6-cyfrowy kod), aby otrzymywać alerty o silnych dywergencjach 14d"
               >
-                ✉️ Zaloguj (E-mail)
+                ✉️ Zaloguj
               </button>
             )}
             <button
               type="button"
               className={`btn btn-sm ${autoRefresh ? 'btn-primary' : 'btn-secondary'}`}
               onClick={() => setAutoRefresh((v) => !v)}
-              title="Włącz lub wyłącz automatyczne odświeżanie notowań co 60 sekund"
+              title="Włącz lub wyłącz automatyczne odświeżanie notowań co 60 sekund (pauzuje w tle)"
             >
-              {autoRefresh ? '● Auto-odświeżanie: WŁ. (60s)' : '○ Auto-odświeżanie: WYŁ.'}
+              {autoRefresh ? '● Live 60s' : '○ Pauza'}
             </button>
-            <button className="btn btn-secondary" onClick={() => loadOverview(true)}>
-              Odśwież dane
+            <button className="btn btn-secondary btn-sm" onClick={() => loadOverview(true)} title="Odśwież dane rynkowe">
+              ↻
             </button>
           </div>
         </div>
@@ -2816,6 +2883,43 @@ export default function KryptoRadarApp() {
                           <canvas ref={quickMaRef} />
                         </div>
                       </div>
+
+                      {(() => {
+                        const kin = computeMotionKinematics(selectedCoin.technical.miniIndicators.prices);
+                        const idx =
+                          quickHoverIdx != null && quickHoverIdx < kin.accel.length
+                            ? quickHoverIdx
+                            : kin.accel.length - 1;
+                        const vVal = kin.velocity[idx] ?? 0;
+                        const aVal = kin.accel[idx] ?? 0;
+                        const ph = kin.phases[idx] || kin.last;
+                        return (
+                          <div className="ind-strip">
+                            <div className="ind-strip-head">
+                              <span className="ind-strip-title">
+                                4. Przyspieszenie i Spowolnienie Ruchu (v / a = dv/dt)
+                                <strong className={`mono ${statusClass(ph.status)}`}>
+                                  {aVal >= 0 ? '+' : ''}
+                                  {aVal.toFixed(2)}%
+                                </strong>
+                              </span>
+                              <span className="ind-strip-meta">
+                                {ph.phaseLabel} · prędkość v: {vVal >= 0 ? '+' : ''}{vVal.toFixed(2)}%/okr.
+                                <button
+                                  type="button"
+                                  className={`ind-stretch-btn ${expandedInd.accel ? 'active' : ''}`}
+                                  onClick={() => setExpandedInd((p) => ({ ...p, accel: !p.accel }))}
+                                >
+                                  {expandedInd.accel ? 'Zwiń' : '⇕ Rozciągnij'}
+                                </button>
+                              </span>
+                            </div>
+                            <div className={getIndWrapClass('accel', false)}>
+                              <canvas ref={quickAccelRef} />
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
                 </div>
@@ -3412,11 +3516,48 @@ export default function KryptoRadarApp() {
                               </div>
                             </div>
 
+                            {(() => {
+                              const kin = computeMotionKinematics(detail.indicators.prices);
+                              const idx =
+                                detailHoverIdx != null && detailHoverIdx < kin.accel.length
+                                  ? detailHoverIdx
+                                  : kin.accel.length - 1;
+                              const vVal = kin.velocity[idx] ?? 0;
+                              const aVal = kin.accel[idx] ?? 0;
+                              const ph = kin.phases[idx] || kin.last;
+                              return (
+                                <div className="ind-strip">
+                                  <div className="ind-strip-head">
+                                    <span className="ind-strip-title">
+                                      4. Przyspieszenie i Spowolnienie Ruchu (Prędkość v + Akceleracja a = dv/dt)
+                                      <strong className={`mono ${statusClass(ph.status)}`}>
+                                        {aVal >= 0 ? '+' : ''}
+                                        {aVal.toFixed(2)}%/okr.²
+                                      </strong>
+                                    </span>
+                                    <span className="ind-strip-meta">
+                                      {ph.phaseLabel} · prędkość v: {vVal >= 0 ? '+' : ''}{vVal.toFixed(2)}%/okr. · romby = punkty zmiany przyspieszenia
+                                      <button
+                                        type="button"
+                                        className={`ind-stretch-btn ${expandedInd.accel ? 'active' : ''}`}
+                                        onClick={() => setExpandedInd((p) => ({ ...p, accel: !p.accel }))}
+                                      >
+                                        {expandedInd.accel ? 'Zwiń' : '⇕ Rozciągnij'}
+                                      </button>
+                                    </span>
+                                  </div>
+                                  <div className={getIndWrapClass('accel', false)}>
+                                    <canvas ref={detailAccelRef} />
+                                  </div>
+                                </div>
+                              );
+                            })()}
+
                             {showCycleWave && detail.indicators?.cycleWave && (
                               <div className="ind-strip">
                                 <div className="ind-strip-head">
                                   <span className="ind-strip-title">
-                                    4. Oscylator Cykli (Cycle Wave — strefy 20 / 50 / 80, jak w 321 Crypto 2:28)
+                                    5. Oscylator Cykli (Cycle Wave — strefy 20 / 50 / 80, jak w 321 Crypto 2:28)
                                     <strong className="mono text-accent">
                                       {(() => {
                                         const arr = detail.indicators.cycleWave;
@@ -5477,6 +5618,128 @@ export default function KryptoRadarApp() {
           </p>
         </div>
       </footer>
+
+      {/* Intuicyjny dolny pasek nawigacji mobilnej (<= 900px) */}
+      <nav className="mobile-bottom-nav" aria-label="Nawigacja mobilna">
+        {[
+          ['radar', '📡', 'Radar'],
+          ['detail', '📈', 'Profil'],
+          ['dependencies', '🕸️', 'Sieć 3D'],
+          ['alerts', '🔔', triggeredCount ? `Alerty (${triggeredCount})` : 'Alerty']
+        ].map(([key, icon, label]) => (
+          <button
+            key={key}
+            type="button"
+            className={`mobile-nav-btn ${activeTab === key ? 'active' : ''}`}
+            onClick={() => {
+              setMobileDrawerOpen(false);
+              navigateTab(key);
+            }}
+          >
+            <span className="mnav-ico" aria-hidden="true">{icon}</span>
+            <span className="mnav-lbl">{label}</span>
+          </button>
+        ))}
+        <button
+          type="button"
+          className={`mobile-nav-btn ${mobileDrawerOpen || ['crypto321', 'ec', 'exchanges', 'top100'].includes(activeTab) ? 'active' : ''}`}
+          onClick={() => setMobileDrawerOpen((v) => !v)}
+        >
+          <span className="mnav-ico" aria-hidden="true">☰</span>
+          <span className="mnav-lbl">Więcej</span>
+        </button>
+      </nav>
+
+      {/* Szuflada mobilna (Bottom-Sheet Drawer) dla pozostałych podstron i szybkich akcji */}
+      {mobileDrawerOpen && (
+        <div
+          className="mobile-drawer-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu KryptoRadar PL"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMobileDrawerOpen(false);
+          }}
+        >
+          <div className="mobile-drawer-sheet">
+            <div className="mobile-drawer-handle" />
+            <div className="mobile-drawer-head">
+              <strong>Menu KryptoRadar PL</strong>
+              <button
+                type="button"
+                className="icon-close"
+                onClick={() => setMobileDrawerOpen(false)}
+                aria-label="Zamknij menu"
+              >
+                ×
+              </button>
+            </div>
+            <div className="mobile-drawer-grid">
+              {[
+                ['crypto321', '🎬 321 Crypto', '20 ostatnich filmów'],
+                ['ec', '📚 EC Encyklopedia', '20 filmów edukacyjnych'],
+                ['exchanges', '🏦 5 giełd MiCA', 'Legalne giełdy UE i portfel'],
+                ['top100', '🏆 Ranking Top 100', 'Pełna tabela kryptowalut']
+              ].map(([key, title, sub]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`mobile-drawer-tile ${activeTab === key ? 'active' : ''}`}
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    navigateTab(key);
+                  }}
+                >
+                  <strong>{title}</strong>
+                  <span>{sub}</span>
+                </button>
+              ))}
+            </div>
+            <div className="mobile-drawer-actions">
+              <button
+                type="button"
+                className={`btn btn-sm ${autoRefresh ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setAutoRefresh((v) => !v)}
+              >
+                {autoRefresh ? '● Live 60s (WŁ.)' : '○ Live 60s (WYŁ.)'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  loadOverview(true);
+                  setMobileDrawerOpen(false);
+                }}
+              >
+                ↻ Odśwież
+              </button>
+              {authSession.authenticated && authSession.user ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    navigateTab('alerts');
+                  }}
+                >
+                  👤 {authSession.user.email}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    openEmailLoginModal();
+                  }}
+                >
+                  ✉️ Zaloguj (E-mail)
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

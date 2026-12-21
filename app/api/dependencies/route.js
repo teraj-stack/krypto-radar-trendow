@@ -75,7 +75,14 @@ export async function POST(request) {
           nodes: l.nodeLabels,
           precisionPct: l.precisionPct,
           loopType: l.loopType
-        }))
+        })),
+        interLoopBridges: (graph.interLoopBridges || []).slice(0, 4).map((b) => ({
+          bridge: `${b.bridgeFromLabel} ⇄ ${b.bridgeToLabel}`,
+          propagationLagDays: b.propagationLagDays,
+          stabilityScore: b.stabilityScore,
+          combinedPrecisionPct: b.combinedPrecisionPct
+        })),
+        noiseSilencedPct: graph.noiseReduction?.silencedPct ?? null
       },
       learningLog: [logEntry, ...(Array.isArray(curState.learningLog) ? curState.learningLog : [])].slice(0, 30)
     };

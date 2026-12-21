@@ -19,13 +19,30 @@ export default function DependenciesPage({ onBack, onAiWeightsApplied }) {
   const [horizonFilter, setHorizonFilter] = useState('all');
   const [minInfluence, setMinInfluence] = useState(26);
   const [showLoops, setShowLoops] = useState(true);
+  const [showBridges, setShowBridges] = useState(true);
   const [highlightIndependent, setHighlightIndependent] = useState(true);
   const [showLabels, setShowLabels] = useState(true);
   const [autoRotate, setAutoRotate] = useState(true);
   const [isolateSelected, setIsolateSelected] = useState(false);
+  const [ecoGpu, setEcoGpu] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState(null);
   const [activeLoopId, setActiveLoopId] = useState(null);
+  const [activeBridgeId, setActiveBridgeId] = useState(null);
   const [fullscreen3D, setFullscreen3D] = useState(false);
+
+  // Automatyczne włączenie trybu Eko GPU na telefonach / ekranach dotykowych / reduced-motion
+  useEffect(() => {
+    try {
+      const mobile =
+        window.innerWidth <= 820 ||
+        window.matchMedia('(pointer: coarse)').matches ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+        (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+      if (mobile) setEcoGpu(true);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   // Zastosowanie separacji cech do silnika AI
   const [applyingAi, setApplyingAi] = useState(false);
@@ -307,6 +324,14 @@ export default function DependenciesPage({ onBack, onAiWeightsApplied }) {
               </button>
               <button
                 type="button"
+                className={`tool-btn ${showBridges ? 'active' : ''}`}
+                onClick={() => setShowBridges((v) => !v)}
+                title="Pokazuje długodystansowe mosty komunikacyjne łączące odległe pętle 3D"
+              >
+                {showBridges ? '✓ Mosty między pętlami' : 'Mosty między pętlami'}
+              </button>
+              <button
+                type="button"
                 className={`tool-btn ${highlightIndependent ? 'active' : ''}`}
                 onClick={() => setHighlightIndependent((v) => !v)}
               >
@@ -334,6 +359,14 @@ export default function DependenciesPage({ onBack, onAiWeightsApplied }) {
               >
                 {autoRotate ? '● Auto-obrót 3D' : '○ Auto-obrót 3D'}
               </button>
+              <button
+                type="button"
+                className={`tool-btn ${ecoGpu ? 'active' : ''}`}
+                onClick={() => setEcoGpu((v) => !v)}
+                title="Tryb oszczędny dla GPU/CPU i baterii telefonów: niższy DPR, 24 FPS, -65% ścieżek, 0% w tle"
+              >
+                {ecoGpu ? '🌿 Eko GPU: WŁ.' : '🌿 Eko GPU: WYŁ.'}
+              </button>
             </div>
           </article>
 
@@ -351,12 +384,23 @@ export default function DependenciesPage({ onBack, onAiWeightsApplied }) {
                     Im gęstsze i jaśniejsze białe włókna, tym silniejsza i częstsza zależność wpływająca na trend wzrostowy.
                     Odległość w 3D odzwierciedla dystans w zbiorze danych (1 − |r|).
                   </p>
+                  {graph.noiseReduction && (
+                    <div className="dep-noise-strip mono">
+                      <span>Par wejściowych: <b>{graph.noiseReduction.totalPossiblePairs}</b></span>
+                      <span>Wyciszono szum: <b className="text-amber">{graph.noiseReduction.silencedForAnimationCount} ({graph.noiseReduction.silencedPct}%)</b></span>
+                      <span>Animowany szkielet najsilniejszych wiązek: <b className="text-up">{graph.noiseReduction.strongAnimatedLinksCount}</b></span>
+                      <span>Mosty między pętlami: <b style={{ color: '#FDE68A' }}>{graph.interLoopBridges?.length || 0}</b></span>
+                    </div>
+                  )}
                 </div>
-                {activeLoopId && (
+                {(activeLoopId || activeBridgeId) && (
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
-                    onClick={() => setActiveLoopId(null)}
+                    onClick={() => {
+                      setActiveLoopId(null);
+                      setActiveBridgeId(null);
+                    }}
                   >
                     ✕ Pokaż całą sieć
                   </button>
@@ -370,15 +414,19 @@ export default function DependenciesPage({ onBack, onAiWeightsApplied }) {
                   horizonFilter={horizonFilter}
                   minInfluence={minInfluence}
                   showLoops={showLoops}
+                  showBridges={showBridges}
                   highlightIndependent={highlightIndependent}
                   showLabels={showLabels}
                   autoRotate={autoRotate}
                   isolateSelected={isolateSelected}
+                  ecoGpu={ecoGpu}
                   selectedNodeId={selectedNode?.id || null}
                   activeLoopId={activeLoopId}
+                  activeBridgeId={activeBridgeId}
                   onSelectNode={(id) => {
                     setSelectedNodeId(id);
                     setActiveLoopId(null);
+                    setActiveBridgeId(null);
                   }}
                   fullscreen={false}
                   onToggleFullscreen={() => setFullscreen3D(true)}
@@ -517,6 +565,7 @@ export default function DependenciesPage({ onBack, onAiWeightsApplied }) {
                         type="button"
                         className={`anomaly-item-btn dep-loop-btn ${active ? 'is-loop-active' : ''}`}
                         onClick={() => {
+                          setActiveBridgeId(null);
                           setActiveLoopId(active ? null : lp.id);
                           if (!active && lp.loopType === 'inter') setScopeCluster('all');
                         }}
@@ -538,6 +587,54 @@ export default function DependenciesPage({ onBack, onAiWeightsApplied }) {
                   })}
                 </div>
               </article>
+
+              {/* Długodystansowe mosty pomiędzy samymi pętlami */}
+              {Array.isArray(graph.interLoopBridges) && graph.interLoopBridges.length > 0 && (
+                <article className="panel glass-slab">
+                  <div className="panel-head" style={{ marginBottom: 8 }}>
+                    <div>
+                      <h2>Długodystansowe mosty między pętlami</h2>
+                      <p className="panel-sub">
+                        Pokazuje, jak odległe pętle 3D komunikują się ponad klastrami. Kliknij most, aby podświetlić obie pętle i łączącą je wiązkę.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="dep-loop-list">
+                    {graph.interLoopBridges.slice(0, 5).map((br) => {
+                      const isAct = activeBridgeId === br.id;
+                      return (
+                        <button
+                          key={br.id}
+                          type="button"
+                          className={`anomaly-item-btn dep-bridge-btn ${isAct ? 'is-bridge-active' : ''}`}
+                          onClick={() => {
+                            setActiveLoopId(null);
+                            setScopeCluster('all');
+                            setActiveBridgeId(isAct ? null : br.id);
+                          }}
+                        >
+                          <div className="dep-peer-top">
+                            <strong style={{ color: '#FDE68A' }}>
+                              Most: {br.bridgeFromLabel} ⇄ {br.bridgeToLabel}
+                            </strong>
+                            <span className="mono text-up">{br.combinedPrecisionPct}% prec.</span>
+                          </div>
+                          <div className="panel-sub" style={{ fontSize: 10.8, marginTop: 2 }}>
+                            Pętla A ({br.loopALabels.join('·')}) ⟷ Pętla B ({br.loopBLabels.join('·')})
+                          </div>
+                          <div className="dep-peer-meta mono">
+                            <span>dystans 3D: {br.loopDistance3D}</span>
+                            {br.propagationFlow && <span>propagacja: {br.propagationFlow}</span>}
+                            {br.stabilityScore != null && <span>stabilność: {br.stabilityScore}/100</span>}
+                            <span>wpływ {br.bridgeInfluence}/100</span>
+                            <span>częstość {br.coOccurrencePct}%</span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </article>
+              )}
             </div>
           </div>
 
@@ -835,15 +932,19 @@ export default function DependenciesPage({ onBack, onAiWeightsApplied }) {
                     horizonFilter={horizonFilter}
                     minInfluence={minInfluence}
                     showLoops={showLoops}
+                    showBridges={showBridges}
                     highlightIndependent={highlightIndependent}
                     showLabels={showLabels}
                     autoRotate={autoRotate}
                     isolateSelected={isolateSelected}
+                    ecoGpu={ecoGpu}
                     selectedNodeId={selectedNode?.id || null}
                     activeLoopId={activeLoopId}
+                    activeBridgeId={activeBridgeId}
                     onSelectNode={(id) => {
                       setSelectedNodeId(id);
                       setActiveLoopId(null);
+                      setActiveBridgeId(null);
                     }}
                     fullscreen={true}
                     onToggleFullscreen={() => setFullscreen3D(false)}

@@ -3075,6 +3075,273 @@ export function drawCycleWave3D(canvas, cycleArr, opts = {}) {
   attachAlignedHover(canvas, pad, pw, slots, cycleArr.length, opts.onHoverIdx);
 }
 
+/* ==========================================================================
+   13. PRZYSPIESZENIE I SPOWOLNIENIE RUCHU 3D (PRĘDKOŚĆ v + AKCELERACJA a = dv/dt)
+   ========================================================================== */
+export function computeMotionKinematics(pricesArr) {
+  if (!Array.isArray(pricesArr) || pricesArr.length < 4) {
+    return {
+      velocity: [],
+      accel: [],
+      phases: [],
+      inflections: [],
+      last: { velocity: 0, accel: 0, phaseKey: 'neutral', phaseLabel: 'Neutralny', status: 'neutral' }
+    };
+  }
+  const n = pricesArr.length;
+  // Surowa prędkość (%/okres) z okna 2-świecowego (odporna na pojedynczy tick)
+  const rawVel = new Array(n).fill(0);
+  for (let i = 1; i < n; i++) {
+    const prevIdx = Math.max(0, i - 2);
+    const p0 = Number(pricesArr[prevIdx]);
+    const p1 = Number(pricesArr[i]);
+    const step = i - prevIdx;
+    rawVel[i] = p0 > 1e-12 && Number.isFinite(p1) ? (((p1 - p0) / p0) * 100) / step : 0;
+  }
+
+  // Wygładzenie prędkości (EMA 3)
+  const velocity = new Array(n).fill(0);
+  const kV = 2 / (3 + 1);
+  velocity[0] = rawVel[0];
+  for (let i = 1; i < n; i++) {
+    velocity[i] = rawVel[i] * kV + velocity[i - 1] * (1 - kV);
+  }
+
+  // Surowe przyspieszenie (druga pochodna a = dv/dt) wygładzone EMA 2
+  const rawAcc = new Array(n).fill(0);
+  for (let i = 1; i < n; i++) {
+    rawAcc[i] = velocity[i] - velocity[i - 1];
+  }
+  const accel = new Array(n).fill(0);
+  const kA = 2 / (2 + 1);
+  accel[0] = rawAcc[0];
+  for (let i = 1; i < n; i++) {
+    accel[i] = rawAcc[i] * kA + accel[i - 1] * (1 - kA);
+  }
+
+  const phases = new Array(n);
+  const inflections = [];
+  for (let i = 0; i < n; i++) {
+    const v = velocity[i];
+    const a = accel[i];
+    let phaseKey = 'accel_up';
+    let phaseLabel = 'Przyspieszenie wzrostu';
+    let status = 'up';
+    if (v >= 0 && a >= 0) {
+      phaseKey = 'accel_up';
+      phaseLabel = '⚡ Przyspieszenie wzrostu';
+      status = 'up';
+    } else if (v >= 0 && a < 0) {
+      phaseKey = 'decel_up';
+      phaseLabel = '⚠ Spowolnienie wzrostu';
+      status = 'warn';
+    } else if (v < 0 && a >= 0) {
+      phaseKey = 'decel_down';
+      phaseLabel = '↺ Hamowanie spadku';
+      status = 'accent';
+    } else {
+      phaseKey = 'accel_down';
+      phaseLabel = '↓ Przyspieszenie spadku';
+      status = 'down';
+    }
+    phases[i] = { phaseKey, phaseLabel, status };
+
+    if (i >= 2) {
+      const prevA = accel[i - 1];
+      if (prevA <= 0 && a > 0.03) {
+        inflections.push({ idx: i, type: 'accel_start', label: 'Przysp. ▲' });
+      } else if (prevA >= 0 && a < -0.03) {
+        inflections.push({ idx: i, type: 'decel_start', label: 'Spowol. ▼' });
+      }
+    }
+  }
+
+  const lastIdx = n - 1;
+  return {
+    velocity,
+    accel,
+    phases,
+    inflections,
+    last: {
+      velocity: Number(velocity[lastIdx].toFixed(2)),
+      accel: Number(accel[lastIdx].toFixed(2)),
+      ...phases[lastIdx]
+    }
+  };
+}
+
+export function drawAcceleration3D(canvas, pricesArr, opts = {}) {
+  const setup = setupHiDPI(canvas);
+  if (!setup || !pricesArr || pricesArr.length < 4) return;
+  const { ctx, width, height } = setup;
+  const pad = getResponsivePad(
+    { top: 20, right: opts.padRight ?? DETAIL_PAD.right, bottom: 14, left: opts.padLeft ?? DETAIL_PAD.left },
+    width
+  );
+  const pw = width - pad.left - pad.right;
+  const ph = height - pad.top - pad.bottom;
+
+  const kin = computeMotionKinematics(pricesArr);
+  const { velocity, accel, phases, inflections } = kin;
+  const n = pricesArr.length;
+  const slots = opts.totalSlots || n;
+  const rx = (i) => pad.left + ((i + 0.5) / Math.max(1, slots)) * pw;
+
+  const absAccMax = Math.max(0.15, ...accel.map((x) => Math.abs(x))) * 1.18;
+  const absVelMax = Math.max(0.25, ...velocity.map((x) => Math.abs(x))) * 1.15;
+  const ryAcc = (v) => pad.top + ph * 0.5 - (v / absAccMax) * (ph * 0.44);
+  const ryVel = (v) => pad.top + ph * 0.5 - (v / absVelMax) * (ph * 0.40);
+  const zeroY = pad.top + ph * 0.5;
+
+  // Subtelne strefy tła (góra = przyspieszenie / dół = spowolnienie)
+  ctx.fillStyle = 'rgba(16, 185, 129, 0.06)';
+  ctx.fillRect(pad.left, pad.top, pw, ph * 0.5);
+  ctx.fillStyle = 'rgba(245, 158, 11, 0.05)';
+  ctx.fillRect(pad.left, zeroY, pw, ph * 0.5);
+
+  drawAlignedGuides(ctx, pad, pw, ph, n, slots, opts.hoverIdx);
+
+  // Linia zerowa (granica przyspieszenie / spowolnienie) + opisy osi Y po prawej
+  ctx.strokeStyle = 'rgba(226, 232, 240, 0.36)';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(pad.left, zeroY);
+  ctx.lineTo(pad.left + pw, zeroY);
+  ctx.stroke();
+
+  const yTicks = [
+    { val: absAccMax * 0.78, txt: `+${(absAccMax * 0.78).toFixed(1)}%`, col: '#6EE7B7' },
+    { val: 0, txt: '0,0%', col: '#CBD5E1' },
+    { val: -absAccMax * 0.78, txt: `-${(absAccMax * 0.78).toFixed(1)}%`, col: '#FCD34D' }
+  ];
+  ctx.font = '600 9.8px "JetBrains Mono", monospace';
+  ctx.textAlign = 'left';
+  for (const tk of yTicks) {
+    const yy = ryAcc(tk.val);
+    if (tk.val !== 0) {
+      ctx.strokeStyle = PALETTE.grid;
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.moveTo(pad.left, yy);
+      ctx.lineTo(pad.left + pw, yy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.fillStyle = tk.col;
+    ctx.fillText(tk.txt, pad.left + pw + 7, yy + 3);
+  }
+
+  // 3D słupki przyspieszenia / spowolnienia (4 kolory fizycznych faz ruchu)
+  const PHASE_COLORS = {
+    accel_up: ['#6EE7B7', '#10B981', '#047857'],
+    decel_up: ['#FDE68A', '#F59E0B', '#B45309'],
+    decel_down: ['#93C5FD', '#3B82F6', '#1D4ED8'],
+    accel_down: ['#FDA4AF', '#F43F5E', '#9F1239']
+  };
+  const barW = Math.max(2.6, Math.min(14, (pw / Math.max(1, slots)) * 0.62));
+  const depthDx = Math.min(3.5, barW * 0.28);
+
+  for (let i = 1; i < n; i++) {
+    const a = accel[i];
+    const x = rx(i) - barW / 2;
+    const yEnd = ryAcc(a);
+    const yTop = Math.min(zeroY, yEnd);
+    const hBar = Math.max(1.8, Math.abs(yEnd - zeroY));
+    const cols = PHASE_COLORS[phases[i].phaseKey] || PHASE_COLORS.accel_up;
+
+    const grad = ctx.createLinearGradient(x, yTop, x + barW, yTop + hBar);
+    grad.addColorStop(0, cols[0]);
+    grad.addColorStop(0.55, cols[1]);
+    grad.addColorStop(1, cols[2]);
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, yTop, barW, hBar);
+
+    // Prawa ścianka 3D dla przestrzennej głębi słupków
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+    ctx.beginPath();
+    ctx.moveTo(x + barW, yTop);
+    ctx.lineTo(x + barW + depthDx, yTop - depthDx * 0.6);
+    ctx.lineTo(x + barW + depthDx, yTop + hBar - depthDx * 0.6);
+    ctx.lineTo(x + barW, yTop + hBar);
+    ctx.closePath();
+    ctx.fill();
+
+    // Górny błysk światła na czole słupka
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+    ctx.fillRect(x, a >= 0 ? yTop : yTop + hBar - 1.5, barW, 1.5);
+  }
+
+  // Krzywa prędkości ruchu ceny (v — linia biało-fioletowa z poświatą 3D)
+  ctx.save();
+  ctx.shadowColor = 'rgba(224, 231, 255, 0.85)';
+  ctx.shadowBlur = 9;
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    const x = rx(i);
+    const y = ryVel(velocity[i]);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = '#E0E7FF';
+  ctx.lineWidth = 2.1;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  ctx.restore();
+
+  // Punkty zwrotne przyspieszenia / spowolnienia (przejścia przez zero)
+  const shownInf = inflections.slice(-4);
+  for (const inf of shownInf) {
+    const ix = rx(inf.idx);
+    const iy = zeroY;
+    ctx.save();
+    ctx.translate(ix, iy);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = inf.type === 'accel_start' ? '#34D399' : '#FBBF24';
+    ctx.fillRect(-3.4, -3.4, 6.8, 6.8);
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(-3.4, -3.4, 6.8, 6.8);
+    ctx.restore();
+  }
+
+  // Kompaktowa legenda 4 faz w lewym górnym rogu wykresu
+  ctx.font = '600 9.6px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  const items = [
+    ['■ Przysp. wzrostu', '#6EE7B7'],
+    ['■ Spowoln. wzrostu', '#FDE68A'],
+    ['■ Hamow. spadku', '#93C5FD'],
+    ['■ Przysp. spadku', '#FDA4AF'],
+    ['— Prędkość v', '#E0E7FF']
+  ];
+  let lx = pad.left + 4;
+  for (const [txt, col] of items) {
+    const wTxt = ctx.measureText(txt).width + 10;
+    if (lx + wTxt > pad.left + pw) break;
+    ctx.fillStyle = col;
+    ctx.fillText(txt, lx, pad.top - 6);
+    lx += wTxt;
+  }
+
+  // Celownik synchronizowany z wykresem ceny
+  if (opts.hoverIdx != null && opts.hoverIdx >= 0 && opts.hoverIdx < n) {
+    const hx = rx(opts.hoverIdx);
+    const hyV = ryVel(velocity[opts.hoverIdx]);
+    const hyA = ryAcc(accel[opts.hoverIdx]);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(hx, hyV, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#60A5FA';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(hx, hyA, 4.5, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  attachAlignedHover(canvas, pad, pw, slots, n, opts.onHoverIdx);
+}
+
 /* MINI SPARKLINE 3D (Z POŚWIATĄ I GRADIENTEM) DO TABELI TOP 100 */
 export function makeSparklinePoints(points, w = 74, h = 24) {
   if (!points || points.length < 2) return '';
