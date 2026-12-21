@@ -2108,17 +2108,24 @@ export function drawRsi3D(canvas, rsiArr, opts = {}) {
   const setup = setupHiDPI(canvas);
   if (!setup || !rsiArr?.length) return;
   const { ctx, width, height } = setup;
-  const pad = { top: 14, right: opts.padRight ?? DETAIL_PAD.right, bottom: 14, left: opts.padLeft ?? DETAIL_PAD.left };
+  const pad = { top: 10, right: opts.padRight ?? DETAIL_PAD.right, bottom: 10, left: opts.padLeft ?? DETAIL_PAD.left };
   const pw = width - pad.left - pad.right;
   const ph = height - pad.top - pad.bottom;
   const slots = opts.totalSlots || rsiArr.length;
   const rx = (i) => pad.left + ((i + 0.5) / Math.max(1, slots)) * pw;
-  const ry = (v) => pad.top + ph - (Math.max(0, Math.min(100, v)) / 100) * ph;
+
+  // Dynamiczne rozciągnięcie pionowe osi Y wokół realnego zakresu RSI (z zachowaniem stref 30 / 50 / 70), aby krzywa wypełniała wysokość panelu
+  const validVals = rsiArr.filter((v) => v != null && Number.isFinite(v));
+  const dataMin = validVals.length ? Math.min(...validVals) : 30;
+  const dataMax = validVals.length ? Math.max(...validVals) : 70;
+  const yMin = Math.max(0, Math.min(22, Math.floor(dataMin - 6)));
+  const yMax = Math.min(100, Math.max(78, Math.ceil(dataMax + 6)));
+  const ry = (v) => pad.top + ph - ((Math.max(yMin, Math.min(yMax, v)) - yMin) / Math.max(1, yMax - yMin)) * ph;
 
   ctx.fillStyle = 'rgba(239, 68, 68, 0.13)';
-  ctx.fillRect(pad.left, ry(100), pw, ry(70) - ry(100));
+  ctx.fillRect(pad.left, ry(yMax), pw, Math.max(0, ry(70) - ry(yMax)));
   ctx.fillStyle = 'rgba(16, 185, 129, 0.15)';
-  ctx.fillRect(pad.left, ry(30), pw, ry(0) - ry(30));
+  ctx.fillRect(pad.left, ry(30), pw, Math.max(0, ry(yMin) - ry(30)));
 
   const levels = height >= 150 ? [30, 44, 50, 70] : [30, 50, 70];
   levels.forEach((lvl) => {
@@ -2254,13 +2261,13 @@ export function drawMacd3D(canvas, macdArr, signalArr, histArr, opts = {}) {
   const setup = setupHiDPI(canvas);
   if (!setup || !histArr?.length) return;
   const { ctx, width, height } = setup;
-  const pad = { top: 14, right: opts.padRight ?? DETAIL_PAD.right, bottom: 14, left: opts.padLeft ?? DETAIL_PAD.left };
+  const pad = { top: 10, right: opts.padRight ?? DETAIL_PAD.right, bottom: 10, left: opts.padLeft ?? DETAIL_PAD.left };
   const pw = width - pad.left - pad.right;
   const ph = height - pad.top - pad.bottom;
   const slots = opts.totalSlots || histArr.length;
 
   const allVals = [...(macdArr || []), ...(signalArr || []), ...(histArr || [])].filter(Number.isFinite);
-  const maxAbs = Math.max(1e-9, ...allVals.map((v) => Math.abs(v))) * 1.18;
+  const maxAbs = Math.max(1e-9, ...allVals.map((v) => Math.abs(v))) * 1.08;
   const rx = (i) => pad.left + ((i + 0.5) / Math.max(1, slots)) * pw;
   const ry = (v) => pad.top + ph / 2 - (v / maxAbs) * (ph / 2);
   const zeroY = ry(0);
@@ -2400,9 +2407,9 @@ export function drawMovingAverages3D(canvas, pricesArr, ema9Arr, ema21Arr, ema50
   const { ctx, width, height } = setup;
   const showTimeAxis = Boolean(opts.candles?.length);
   const pad = {
-    top: 14,
+    top: 10,
     right: opts.padRight ?? DETAIL_PAD.right,
-    bottom: showTimeAxis ? 26 : 14,
+    bottom: showTimeAxis ? 24 : 10,
     left: opts.padLeft ?? DETAIL_PAD.left
   };
   const pw = width - pad.left - pad.right;
@@ -2415,8 +2422,8 @@ export function drawMovingAverages3D(canvas, pricesArr, ema9Arr, ema21Arr, ema50
   const rawMin = Math.min(...all);
   const rawMax = Math.max(...all);
   const spread = Math.max(rawMax - rawMin, rawMin * 0.008);
-  const minV = rawMin - spread * 0.09;
-  const maxV = rawMax + spread * 0.09;
+  const minV = rawMin - spread * 0.05;
+  const maxV = rawMax + spread * 0.05;
   const rx = (i) => pad.left + ((i + 0.5) / Math.max(1, slots)) * pw;
   const ry = (v) => pad.top + ph - ((v - minV) / Math.max(1e-9, maxV - minV)) * ph;
 

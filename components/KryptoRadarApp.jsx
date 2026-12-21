@@ -141,8 +141,8 @@ export default function KryptoRadarApp() {
   const [detailHoverIdx, setDetailHoverIdx] = useState(null);
   const [quickHoverIdx, setQuickHoverIdx] = useState(null);
 
-  // Rozciąganie wykresów RSI, MACD, Średnich kroczących i Oscylatora Cykli (aby linie nigdy się nie zlewały)
-  const [indicatorScale, setIndicatorScale] = useState('normal'); // 'normal' | 'tall' | 'max'
+  // Rozciąganie wykresów RSI, MACD, Średnich kroczących i Oscylatora Cykli (domyślnie rozciągnięte 280px, aby linie nigdy się nie zlewały)
+  const [indicatorScale, setIndicatorScale] = useState('tall'); // 'normal' (220px) | 'tall' (280px) | 'max' (360px)
   const [expandedInd, setExpandedInd] = useState({ rsi: false, macd: false, ma: false, cycle: false });
 
   // Autonomiczny lokalny model AI, samouczenie i dzienne raporty e-mail (próg 80%, 3 dni z rzędu)
@@ -1108,10 +1108,22 @@ export default function KryptoRadarApp() {
     if (typeof ResizeObserver !== 'undefined') {
       ro = new ResizeObserver(() => {
         clearTimeout(timer);
-        timer = setTimeout(() => redrawActiveCharts(), 50);
+        timer = setTimeout(() => redrawActiveCharts(), 40);
       });
-      if (detailStageRef.current) ro.observe(detailStageRef.current);
-      if (quickStageRef.current) ro.observe(quickStageRef.current);
+      [
+        detailStageRef.current,
+        quickStageRef.current,
+        detailPriceRef.current,
+        detailRsiRef.current,
+        detailMacdRef.current,
+        detailMaRef.current,
+        quickCanvasRef.current,
+        quickRsiRef.current,
+        quickMacdRef.current,
+        quickMaRef.current
+      ].forEach((el) => {
+        if (el) ro.observe(el);
+      });
     }
     window.addEventListener('resize', onResize);
     return () => {
@@ -2674,9 +2686,9 @@ export default function KryptoRadarApp() {
                         </span>
                         <div className="segmented" role="group" aria-label="Wysokość wskaźników">
                           {[
-                            ['normal', 'Standard (176px)'],
-                            ['tall', 'Rozciągnięte (240px)'],
-                            ['max', 'Maksymalne (320px)']
+                            ['normal', 'Standard (220px)'],
+                            ['tall', 'Rozciągnięte (280px)'],
+                            ['max', 'Maksymalne (360px)']
                           ].map(([sc, lbl]) => (
                             <button
                               key={sc}
@@ -3269,9 +3281,9 @@ export default function KryptoRadarApp() {
                               </span>
                               <div className="segmented" role="group" aria-label="Wysokość wskaźników">
                                 {[
-                                  ['normal', 'Standard (176px)'],
-                                  ['tall', 'Rozciągnięte (240px)'],
-                                  ['max', 'Maksymalne (320px)']
+                                  ['normal', 'Standard (220px)'],
+                                  ['tall', 'Rozciągnięte (280px)'],
+                                  ['max', 'Maksymalne (360px)']
                                 ].map(([sc, lbl]) => (
                                   <button
                                     key={sc}
