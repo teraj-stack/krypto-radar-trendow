@@ -871,6 +871,7 @@ export function drawPriceProfile3DChart(
       ? { showFibOverlay: toolConfig }
       : {
           showFibOverlay: true,
+          showDivergences: true,
           scaleMode: 'linear', // 'linear' | 'log'
           showParabolicSar: false,
           showSupplyDemand: true,
@@ -1373,7 +1374,7 @@ export function drawPriceProfile3DChart(
   }
 
   // ZAZNACZENIE WSZYSTKICH WYKRYTYCH DYWERGENCJI (RSI & MACD) BEZPOŚREDNIO NA WYKRESIE CENY 3D
-  const divs = detail.divergences || [];
+  const divs = cfg.showDivergences !== false ? (detail.divergences || []) : [];
   if (divs.length > 0) {
     divs.forEach((d) => {
       if (d.idx1 >= candles.length || d.idx2 >= candles.length) return;
