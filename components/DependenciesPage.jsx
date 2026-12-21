@@ -231,7 +231,7 @@ export default function DependenciesPage({ onBack, onAiWeightsApplied }) {
 
             <div className="panel glass-slab dep-kpi-card">
               <span className="pulse-label">Węzły główne AI i kotwice niezależne</span>
-              <strong className="pulse-value" style={{ color: '#FDE68A' }}>
+              <strong className="pulse-value text-gold-adaptive">
                 {graph.aiFeatureSeparation.hubs.length} Huby · {graph.aiFeatureSeparation.independentAnchors.length} Niezal.
               </strong>
               <span className="pulse-hint">
@@ -241,7 +241,7 @@ export default function DependenciesPage({ onBack, onAiWeightsApplied }) {
 
             <div className="panel glass-slab dep-kpi-card">
               <span className="pulse-label">Wykryte pętle 3D i linki międzyklastrowe</span>
-              <strong className="pulse-value" style={{ color: '#C4B5FD' }}>
+              <strong className="pulse-value text-violet-adaptive">
                 {graph.topLoops.length} pętli · {graph.interClusterLinksCount} wiązek
               </strong>
               <span className="pulse-hint">
@@ -503,7 +503,7 @@ export default function DependenciesPage({ onBack, onAiWeightsApplied }) {
                     </div>
                     <div className="level-box">
                       <span>Niezależność AI</span>
-                      <strong className="mono" style={{ color: '#FDE68A' }}>
+                      <strong className="mono text-gold-adaptive">
                         {selectedNode.independenceScore}%
                       </strong>
                     </div>

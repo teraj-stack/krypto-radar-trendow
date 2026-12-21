@@ -3,19 +3,13 @@
 import { useEffect, useRef } from 'react';
 
 /**
- * Sprzętowa (100% GPU `translate3d`, 0 przerysowań Canvas podczas scrollu!) czarna scena tła
- * z wyraźnym architektonicznym deseniem fasetowym 3D, grą światła i naturalną
- * **paraboliczną kinematyką przyspieszenia i spowolnienia** względem przesuwanych tafli i wykresów.
- *
- * Fizyka paraboliczna (jerk-limited acceleration):
- * - Przyspieszenie a(t) narasta i opada płynnie bez skoku początkowego, dzięki czemu wykres
- *   prędkości v(t) tworzy naturalną gładką parabolę (płynny rozruch -> szczyt prędkości -> miękkie wyhamowanie).
- * - W bezruchu oraz w ukrytej karcie pętla rAF zatrzymuje się całkowicie (0% CPU i 0% GPU).
+ * Ultralekka (1 warstwa GPU `translate3d`, zero podświetlenia tła, zero `mousemove`, 0% CPU w bezruchu)
+ * scena fasetowanego tła z płynnym, **jednostajnie zwalniającym ruchem wyłącznie w jednym kierunku**:
+ * - brak cofania, brak sprężynowania w dwie strony, brak obciążających warstw blasku/winiety.
+ * - po każdym przewinięciu tło płynnie hamuje do pełnego zatrzymania i wyłącza pętlę rAF.
  */
 export default function ParallaxStage() {
-  const farRef = useRef(null);
   const facetsRef = useRef(null);
-  const lightRef = useRef(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
@@ -25,96 +19,48 @@ export default function ParallaxStage() {
 
     let rafId = null;
     let lastTs = 0;
+    let lastScrollY = window.scrollY || 0;
 
-    // Stan kinematyki parabolicznej tła względem scrollu (pozycja, prędkość v, przyspieszenie a)
-    let targetY = window.scrollY || 0;
-    let posY = targetY;
-    let velY = 0;
-    let accY = 0;
+    // Ruch wyłącznie w jednym kierunku (drift >= 0, vel >= 0 — zero cofania!)
+    let drift = 0;
+    let vel = 0;
 
-    // Delikatny offset gry światła od kursora (bez wywołań layout/getBoundingClientRect!)
-    let targetMouseX = 0;
-    let mouseX = 0;
+    const TILE_H = 144; // idealna okresowość pionowa faset SVG (płynna pętla bez skoku)
 
-    const FACET_TILE_H = 144; // idealna okresowość pionowa wzoru SVG 3D (zero skoków)
-    const FAR_TILE_H = 192;
-
-    function applyGpuTransforms() {
-      const yFar = -((posY * 0.18) % FAR_TILE_H);
-      const yFacets = -((posY * 0.42) % FACET_TILE_H);
-      const yLight = -((posY * 0.26) % 420);
-      const xLight = mouseX * -26;
-
-      if (farRef.current) {
-        farRef.current.style.transform = `translate3d(0, ${yFar.toFixed(2)}px, 0)`;
-      }
-      if (facetsRef.current) {
-        facetsRef.current.style.transform = `translate3d(0, ${yFacets.toFixed(2)}px, 0)`;
-      }
-      if (lightRef.current) {
-        lightRef.current.style.transform = `translate3d(${xLight.toFixed(1)}px, ${yLight.toFixed(2)}px, 0)`;
-      }
+    function applyTransform() {
+      if (!facetsRef.current) return;
+      const y = -(drift % TILE_H);
+      facetsRef.current.style.transform = `translate3d(0, ${y.toFixed(2)}px, 0)`;
     }
 
     function step(now) {
       if (document.hidden) {
         rafId = null;
+        lastTs = 0;
         return;
       }
 
       const dt = lastTs ? Math.min(0.04, Math.max(0.004, (now - lastTs) / 1000)) : 0.016;
       lastTs = now;
 
-      const err = targetY - posY;
-
       if (reducedMotion) {
-        posY = targetY;
-        velY = 0;
-        accY = 0;
-        mouseX = targetMouseX;
-        applyGpuTransforms();
+        vel = 0;
+        applyTransform();
         rafId = null;
         return;
       }
 
-      // Krytycznie tłumiony integrator z ograniczeniem zrywu (jerk-limited):
-      // tworzy symetryczny paraboliczny profil prędkości v(t) — płynne przyspieszenie przy starcie
-      // oraz naturalne, miękkie wyhamowanie bez szarpnięć po zatrzymaniu przesuwanych tafli.
-      const stiffness = 26;   // naturalny poślizg tła względem okien danych
-      const damping = 10.6;   // gładkie paraboliczne wygaszanie bez oscylacji
-      const maxAccel = 4800;  // ograniczenie szczytowego przyspieszenia (px/s²)
-      const maxJerk = 24000;  // płynne narastanie i opadanie przyspieszenia -> parabola prędkości
+      // Jednostajne hamowanie wyłącznie w jednym kierunku (stałe opóźnienie -> paraboliczna droga hamowania, zero cofania)
+      const decel = 380; // px/s² — gładkie, naturalne zwalnianie do zera
+      const prevVel = vel;
+      vel = Math.max(0, vel - decel * dt);
+      // Dokładna całka trapezowa odcinka drogi hamowania (s = (v0 + v1)/2 * dt)
+      drift += ((prevVel + vel) * 0.5) * dt;
 
-      let desiredAcc = stiffness * err - damping * velY;
-      if (desiredAcc > maxAccel) desiredAcc = maxAccel;
-      else if (desiredAcc < -maxAccel) desiredAcc = -maxAccel;
+      applyTransform();
 
-      const dAcc = desiredAcc - accY;
-      const maxDAcc = maxJerk * dt;
-      if (dAcc > maxDAcc) accY += maxDAcc;
-      else if (dAcc < -maxDAcc) accY -= maxDAcc;
-      else accY = desiredAcc;
-
-      velY += accY * dt;
-      posY += velY * dt;
-
-      // Miękkie wygładzanie poziomego światła
-      mouseX += (targetMouseX - mouseX) * Math.min(1, dt * 6);
-
-      applyGpuTransforms();
-
-      const settled =
-        Math.abs(err) < 0.25 &&
-        Math.abs(velY) < 0.8 &&
-        Math.abs(accY) < 4 &&
-        Math.abs(targetMouseX - mouseX) < 0.004;
-
-      if (settled) {
-        posY = targetY;
-        velY = 0;
-        accY = 0;
-        mouseX = targetMouseX;
-        applyGpuTransforms();
+      if (vel <= 0.5) {
+        vel = 0;
         rafId = null;
         lastTs = 0;
       } else {
@@ -122,24 +68,25 @@ export default function ParallaxStage() {
       }
     }
 
-    function wake() {
-      if (document.hidden || rafId) return;
-      lastTs = 0;
-      rafId = requestAnimationFrame(step);
-    }
-
     function onScroll() {
-      targetY = window.scrollY || 0;
-      wake();
-    }
+      if (document.hidden) return;
+      const curY = window.scrollY || 0;
+      const delta = Math.abs(curY - lastScrollY);
+      lastScrollY = curY;
+      if (delta < 0.5) return;
 
-    const isTouch =
-      window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      if (reducedMotion) {
+        drift += delta * 0.22;
+        applyTransform();
+        return;
+      }
 
-    function onMouseMove(e) {
-      if (isTouch || document.hidden) return;
-      targetMouseX = e.clientX / Math.max(1, window.innerWidth) - 0.5;
-      wake();
+      // Dodaj impuls wyłącznie dodatni (jeden kierunek) z łagodnym limitem prędkości
+      vel = Math.min(260, vel + Math.min(90, delta * 1.15));
+      if (!rafId) {
+        lastTs = 0;
+        rafId = requestAnimationFrame(step);
+      }
     }
 
     function onVisibility() {
@@ -147,33 +94,24 @@ export default function ParallaxStage() {
         cancelAnimationFrame(rafId);
         rafId = null;
         lastTs = 0;
-      } else if (!document.hidden) {
-        targetY = window.scrollY || 0;
-        applyGpuTransforms();
+        vel = 0;
       }
     }
 
-    applyGpuTransforms();
+    applyTransform();
     window.addEventListener('scroll', onScroll, { passive: true });
-    if (!isTouch) {
-      window.addEventListener('mousemove', onMouseMove, { passive: true });
-    }
     document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
       window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('mousemove', onMouseMove);
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []);
 
   return (
     <div className="parallax-stage" aria-hidden="true">
-      <div ref={farRef} className="parallax-layer-far" />
       <div ref={facetsRef} className="parallax-layer-facets" />
-      <div ref={lightRef} className="parallax-light-layer" />
-      <div className="parallax-vignette" />
     </div>
   );
 }

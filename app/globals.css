@@ -3906,6 +3906,7 @@ html[data-theme='light'] main .impact-bar-card,
 html[data-theme='light'] main .cif-item,
 html[data-theme='light'] main .c321-topics-box,
 html[data-theme='light'] main .collective-ai-side,
+html[data-theme='light'] main .ai-agent-box,
 html[data-theme='light'] main .ai-briefing-card,
 html[data-theme='light'] main .security-banner,
 html[data-theme='light'] main .sync-readout-bar {
@@ -3913,6 +3914,39 @@ html[data-theme='light'] main .sync-readout-bar {
   border-color: rgba(182, 206, 242, 0.78) !important;
   color: #1E293B !important;
   box-shadow: 0 4px 12px rgba(30, 58, 138, 0.05) !important;
+}
+
+html[data-theme='light'] main .reasons-list li,
+html[data-theme='light'] main .collective-ai-side li {
+  color: #1E293B !important;
+}
+
+html[data-theme='light'] main .collective-ai-side .panel-sub,
+html[data-theme='light'] main .ai-agent-box .panel-sub {
+  color: #334155 !important;
+}
+
+html[data-theme='light'] main .ai-agent-box strong,
+html[data-theme='light'] main .ai-agent-box label {
+  color: #0F172A !important;
+}
+
+html[data-theme='light'] main .ai-agent-box .btn-secondary {
+  background: linear-gradient(180deg, #FFFFFF 0%, #EDF3FC 100%) !important;
+  color: #0F172A !important;
+  border-color: rgba(148, 163, 184, 0.45) !important;
+}
+
+html[data-theme='light'] main .streak-day-dot {
+  background: linear-gradient(180deg, #F1F5F9 0%, #E2E8F0 100%);
+  color: #1E293B;
+  border-color: rgba(148, 163, 184, 0.5);
+}
+
+html[data-theme='light'] main .streak-day-dot.hit {
+  background: linear-gradient(180deg, #DCFCE7 0%, #BBF7D0 100%);
+  color: #166534;
+  border-color: rgba(22, 163, 74, 0.45);
 }
 
 html[data-theme='light'] main .top8-row.selected,
@@ -4201,6 +4235,7 @@ html[data-theme='light'] main .horizon-card,
 html[data-theme='light'] main .exit-rules-card,
 html[data-theme='light'] main .c321-topics-box,
 html[data-theme='light'] main .collective-ai-side,
+html[data-theme='light'] main .ai-agent-box,
 html[data-theme='light'] main .ai-briefing-card,
 html[data-theme='light'] main .security-banner {
   background: linear-gradient(166deg, #FFFFFF 0%, #F4F8FF 56%, #E8F1FE 100%) !important;
@@ -4290,4 +4325,23 @@ html:not([data-theme='light']) .amp-pill {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.22),
     0 4px 10px -2px rgba(0, 0, 0, 0.55);
+}
+
+/* Adaptacyjne kolory złoty i fioletowy z wysokim kontrastem w obu motywach (ciemnym i jasnym) */
+.text-gold-adaptive {
+  color: #FDE68A;
+}
+
+.text-violet-adaptive {
+  color: #C4B5FD;
+}
+
+html[data-theme='light'] .text-gold-adaptive,
+html[data-theme='light'] main .text-gold-adaptive {
+  color: #B45309 !important;
+}
+
+html[data-theme='light'] .text-violet-adaptive,
+html[data-theme='light'] main .text-violet-adaptive {
+  color: #5B21B6 !important;
 }
