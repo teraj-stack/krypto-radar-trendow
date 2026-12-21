@@ -2019,6 +2019,13 @@ html, body {
   gap: 9px;
 }
 
+.c321-topic-row .impact-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #3B82F6, #34D399);
+  box-shadow: 0 0 10px rgba(52, 211, 153, 0.35);
+}
+
 .c321-topic-head {
   display: flex;
   justify-content: space-between;
