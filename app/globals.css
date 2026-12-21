@@ -1,4 +1,6 @@
 :root {
+  --font-sans: 'Plus Jakarta Sans';
+  --font-mono: 'JetBrains Mono';
   --void: #020305;
   --slab-top: rgba(16, 23, 38, 0.90);
   --slab-bottom: rgba(7, 10, 18, 0.96);
