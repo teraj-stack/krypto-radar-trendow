@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import ParallaxStage from './ParallaxStage';
 import DependenciesPage from './DependenciesPage';
 import { applyGlobalLanguageDom } from '@/lib/i18nEngine';
+import { speakTts, stopTts } from '@/lib/ttsReader';
 import {
   drawOpportunityScatter3D,
   drawMarketCap3DChart,
@@ -275,6 +276,37 @@ export default function KryptoRadarApp() {
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [lang, setLang] = useState('pl'); // 'pl' | 'en'
   const [theme, setTheme] = useState('dark'); // 'dark' | 'light'
+  const [speakingId, setSpeakingId] = useState(null);
+  const [speechRate, setSpeechRate] = useState(1.05);
+
+  const handleSpeakToggle = useCallback(
+    (id, text) => {
+      if (!text || !text.trim()) return;
+      if (speakingId === id) {
+        stopTts();
+        setSpeakingId(null);
+        return;
+      }
+      speakTts({
+        id,
+        text,
+        lang,
+        rate: speechRate,
+        onStart: (jobId) => setSpeakingId(jobId),
+        onEnd: () => setSpeakingId((cur) => (cur === id ? null : cur)),
+        onError: () => setSpeakingId(null)
+      });
+    },
+    [speakingId, lang, speechRate]
+  );
+
+  // Zatrzymaj lektora przy zmianie zakładki lub zamknięciu widoku
+  useEffect(() => {
+    stopTts();
+    setSpeakingId(null);
+  }, [activeTab]);
+
+  useEffect(() => () => stopTts(), []);
 
   // Odczyt i synchronizacja języka (PL / EN) oraz motywu (Ciemny / Jasny)
   useEffect(() => {
@@ -2064,6 +2096,20 @@ export default function KryptoRadarApp() {
                       <span className="badge badge-accent">{collectiveAi.modelLabel}</span>
                     </>
                   )}
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${speakingId === 'collective-ai' ? 'btn-primary tts-active-btn' : 'btn-secondary'}`}
+                    disabled={!collectiveAi?.consensusSummary}
+                    onClick={() =>
+                      handleSpeakToggle(
+                        'collective-ai',
+                        `${collectiveAi?.verdictLabel || ''}. ${collectiveAi?.consensusSummary || ''}`
+                      )
+                    }
+                    title="Odsłuchaj głośno zbiorczą syntezę AI"
+                  >
+                    {speakingId === 'collective-ai' ? '⏹ Zatrzymaj lektora' : '🔊 Odsłuchaj AI'}
+                  </button>
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
@@ -5126,9 +5172,37 @@ export default function KryptoRadarApp() {
                     <div className="c321-hero-grid">
                       <div className="c321-hero-left">
                         <div className="ai-briefing-card" style={{ marginBottom: 14 }}>
-                          <strong style={{ display: 'block', color: '#FFFFFF', marginBottom: 5 }}>
-                            Główna narracja i synteza ostatnich 20 filmów:
-                          </strong>
+                          <div className="tts-card-header">
+                            <strong style={{ color: '#FFFFFF' }}>
+                              Główna narracja i synteza ostatnich 20 filmów:
+                            </strong>
+                            <div className="tts-controls-row">
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${speakingId === `ch-sum-${activeTab}` ? 'btn-primary tts-active-btn' : 'btn-secondary'}`}
+                                onClick={() =>
+                                  handleSpeakToggle(
+                                    `ch-sum-${activeTab}`,
+                                    `Podsumowanie kanału ${chCfg.name}. ${chData.overviewSummary.aiExecutiveSummary}`
+                                  )
+                                }
+                                title="Kliknij, aby AI przeczytał głośno przygotowany skrót kanału"
+                              >
+                                {speakingId === `ch-sum-${activeTab}` ? '⏹ Zatrzymaj' : '🔊 Odsłuchaj skrót AI'}
+                              </button>
+                              <button
+                                type="button"
+                                className="tool-btn mono"
+                                style={{ padding: '4px 8px', fontSize: 11 }}
+                                onClick={() =>
+                                  setSpeechRate((r) => (r < 1.1 ? 1.2 : r < 1.3 ? 1.35 : 1.0))
+                                }
+                                title="Zmień tempo czytania lektora AI"
+                              >
+                                {speechRate.toFixed(2).replace(/\.00$/, '')}×
+                              </button>
+                            </div>
+                          </div>
                           {chData.overviewSummary.aiExecutiveSummary}
                         </div>
 
@@ -5342,14 +5416,29 @@ export default function KryptoRadarApp() {
                                   )
                                 )}
                               </div>
-                              <a
-                                href={v.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="btn btn-secondary btn-sm"
-                              >
-                                ▶ YouTube ↗
-                              </a>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                <button
+                                  type="button"
+                                  className={`btn btn-sm ${speakingId === `vid-${v.id}` ? 'btn-primary tts-active-btn' : 'btn-secondary'}`}
+                                  onClick={() =>
+                                    handleSpeakToggle(
+                                      `vid-${v.id}`,
+                                      `${v.shortReport}. ${(v.takeaways || []).slice(0, 2).join(' ')}`
+                                    )
+                                  }
+                                  title="Kliknij, aby lektor AI przeczytał skrót tego odcinka po polsku"
+                                >
+                                  {speakingId === `vid-${v.id}` ? '⏹ Stop' : '🔊 Odsłuchaj'}
+                                </button>
+                                <a
+                                  href={v.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="btn btn-secondary btn-sm"
+                                >
+                                  ▶ YouTube ↗
+                                </a>
+                              </div>
                             </div>
                           </article>
                         ))}
