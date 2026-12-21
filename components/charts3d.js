@@ -856,7 +856,8 @@ export function drawPriceProfile3DChart(
   detail,
   style = 'line',
   hoverIdx = null,
-  onHoverIdx = null
+  onHoverIdx = null,
+  showFibOverlay = true
 ) {
   const setup = setupHiDPI(priceCanvas);
   if (!setup || !detail?.candles?.length) return;
@@ -964,6 +965,35 @@ export function drawPriceProfile3DChart(
   };
   drawLevel(levels.support, 'Wsparcie', PALETTE.up);
   drawLevel(levels.resistance, 'Opór', PALETTE.down);
+
+  // Nakładka 321 Crypto „Szybki Start #8”: Strefa Golden Pocket (Fibonacci 0.618–0.650) + 0.382 / 0.500
+  const fib = showFibOverlay ? detail.szybkiStart?.fib : null;
+  if (fib && fib.goldenPocketHigh >= minP && fib.goldenPocketLow <= maxP) {
+    const yGpTop = yOf(Math.min(maxP, fib.goldenPocketHigh));
+    const yGpBot = yOf(Math.max(minP, fib.goldenPocketLow));
+    const gpH = Math.max(4, yGpBot - yGpTop);
+    const gpGrad = ctx.createLinearGradient(pad.left, yGpTop, pad.left + pw, yGpBot);
+    gpGrad.addColorStop(0, 'rgba(251, 191, 36, 0.22)');
+    gpGrad.addColorStop(1, 'rgba(245, 158, 11, 0.08)');
+    ctx.fillStyle = gpGrad;
+    ctx.fillRect(pad.left, yGpTop, splitX - pad.left, gpH);
+
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+    ctx.lineWidth = 0.9;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(pad.left, yGpTop);
+    ctx.lineTo(splitX, yGpTop);
+    ctx.moveTo(pad.left, yGpBot);
+    ctx.lineTo(splitX, yGpBot);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = '#FDE68A';
+    ctx.font = '700 9.5px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('Golden Pocket 0.618–0.65 Fib', pad.left + 6, Math.max(pad.top + 12, yGpTop - 4));
+  }
 
   // Znajdź absolutne maksimum i minimum w widocznym okresie (do wyraźnych etykiet MAX/MIN)
   let maxIdx = 0;
@@ -1136,6 +1166,72 @@ export function drawPriceProfile3DChart(
       ctx.textAlign = 'left';
       ctx.fillText('EMA 21', ex + 6, ey + 2.5);
     }
+  }
+
+  // ZAZNACZENIE WSZYSTKICH WYKRYTYCH DYWERGENCJI (RSI & MACD) BEZPOŚREDNIO NA WYKRESIE CENY 3D
+  const divs = detail.divergences || [];
+  if (divs.length > 0) {
+    const usedBoxes = [];
+    divs.forEach((d) => {
+      if (d.idx1 >= candles.length || d.idx2 >= candles.length) return;
+      const x1 = xOf(d.idx1);
+      const y1 = yOf(d.price1);
+      const x2 = xOf(d.idx2);
+      const y2 = yOf(d.price2);
+      const isBull = d.direction === 'bullish';
+      const col = isBull ? '#34D399' : '#F87171';
+      const glow = isBull ? 'rgba(52, 211, 153, 0.90)' : 'rgba(248, 113, 113, 0.90)';
+
+      ctx.save();
+      ctx.shadowColor = glow;
+      ctx.shadowBlur = 10;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.2;
+      if (d.kind === 'hidden') ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      [
+        [x1, y1],
+        [x2, y2]
+      ].forEach(([px, py]) => {
+        ctx.beginPath();
+        ctx.arc(px, py, 4.4, 0, Math.PI * 2);
+        ctx.fillStyle = col;
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      });
+      ctx.restore();
+
+      const lbl = d.shortLabel;
+      ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
+      const tw = ctx.measureText(lbl).width + 10;
+      const th = 15;
+      let lx = Math.max(pad.left + 4, Math.min(splitX - tw - 4, (x1 + x2) / 2 - tw / 2));
+      let ly = isBull ? Math.min(pad.top + ph - th - 4, Math.max(y1, y2) + 8) : Math.max(pad.top + 4, Math.min(y1, y2) - th - 8);
+      for (const b of usedBoxes) {
+        if (!(lx + tw < b.x || lx > b.x + b.w || ly + th < b.y || ly > b.y + b.h)) {
+          ly = isBull ? Math.min(pad.top + ph - th - 2, ly + 17) : Math.max(pad.top + 2, ly - 17);
+        }
+      }
+      usedBoxes.push({ x: lx, y: ly, w: tw, h: th });
+
+      ctx.fillStyle = isBull ? 'rgba(6, 78, 59, 0.94)' : 'rgba(127, 29, 29, 0.94)';
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 0.95;
+      ctx.beginPath();
+      ctx.roundRect(lx, ly, tw, th, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'left';
+      ctx.fillText(lbl, lx + 5, ly + 10.8);
+    });
   }
 
   // 3D Stożek prognozy w górę
@@ -1683,6 +1779,47 @@ export function drawRsi3D(canvas, rsiArr, opts = {}) {
     ctx.arc(rx(opts.hoverIdx), ry(hv), 4.5, 0, Math.PI * 2);
     ctx.fill();
   }
+
+  // Zaznaczenie wykrytych dywergencji RSI bezpośrednio na wykresie RSI
+  const rsiDivs = (opts.divergences || []).filter((d) => d.indicator === 'RSI');
+  rsiDivs.forEach((d) => {
+    if (rsiArr[d.idx1] == null || rsiArr[d.idx2] == null) return;
+    const isBull = d.direction === 'bullish';
+    const col = isBull ? '#34D399' : '#F87171';
+    const x1 = rx(d.idx1);
+    const y1 = ry(rsiArr[d.idx1]);
+    const x2 = rx(d.idx2);
+    const y2 = ry(rsiArr[d.idx2]);
+    ctx.save();
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 9;
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2.2;
+    if (d.kind === 'hidden') ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    [
+      [x1, y1],
+      [x2, y2]
+    ].forEach(([px, py]) => {
+      ctx.beginPath();
+      ctx.arc(px, py, 3.8, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    });
+    ctx.restore();
+    ctx.fillStyle = col;
+    ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(isBull ? '↗ Dyw. ↑' : '↘ Dyw. ↓', (x1 + x2) / 2, isBull ? Math.min(pad.top + ph - 3, Math.max(y1, y2) + 12) : Math.max(pad.top + 10, Math.min(y1, y2) - 6));
+  });
+
   attachAlignedHover(canvas, pad, pw, slots, rsiArr.length, opts.onHoverIdx);
 }
 
@@ -1779,6 +1916,45 @@ export function drawMacd3D(canvas, macdArr, signalArr, histArr, opts = {}) {
     ctx.arc(rx(opts.hoverIdx), ry(macdArr[opts.hoverIdx]), 4.5, 0, Math.PI * 2);
     ctx.fill();
   }
+
+  // Zaznaczenie wykrytych dywergencji MACD bezpośrednio na histogramie MACD
+  const macdDivs = (opts.divergences || []).filter((d) => d.indicator === 'MACD');
+  macdDivs.forEach((d) => {
+    if (!Number.isFinite(histArr[d.idx1]) || !Number.isFinite(histArr[d.idx2])) return;
+    const isBull = d.direction === 'bullish';
+    const col = isBull ? '#34D399' : '#F87171';
+    const x1 = rx(d.idx1);
+    const y1 = ry(histArr[d.idx1]);
+    const x2 = rx(d.idx2);
+    const y2 = ry(histArr[d.idx2]);
+    ctx.save();
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 9;
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    [
+      [x1, y1],
+      [x2, y2]
+    ].forEach(([px, py]) => {
+      ctx.beginPath();
+      ctx.arc(px, py, 3.8, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    });
+    ctx.restore();
+    ctx.fillStyle = col;
+    ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(isBull ? '↗ Dyw. MACD ↑' : '↘ Dyw. MACD ↓', (x1 + x2) / 2, isBull ? Math.min(pad.top + ph - 3, Math.max(y1, y2) + 12) : Math.max(pad.top + 10, Math.min(y1, y2) - 6));
+  });
+
   attachAlignedHover(canvas, pad, pw, slots, histArr.length, opts.onHoverIdx);
 }
 
@@ -2153,6 +2329,152 @@ export function drawAccuracyTrend3D(canvas, accuracyReport) {
   ctx.stroke();
   ctx.fillStyle = dCol;
   ctx.fillText(dirLabel, pad.left + 9, ry + 12.5);
+}
+
+/* ==========================================================================
+   11. WYKRES PORÓWNAWCZY 3D: S&P 500 (^GSPC) VS BITCOIN (BTC) — KONTEKST MAKRO 321 CRYPTO
+   ========================================================================== */
+export function drawSp500VsBtc3D(canvas, macroContext) {
+  const setup = setupHiDPI(canvas);
+  const series = macroContext?.sp500VsBtc?.series || [];
+  if (!setup) return;
+  const { ctx, width, height } = setup;
+
+  if (series.length < 4) {
+    ctx.fillStyle = PALETTE.muted;
+    ctx.font = '500 12px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Pobieranie zsynchronizowanych sesji S&P 500 vs Bitcoin (BTC)…', width / 2, height / 2);
+    return;
+  }
+
+  const pad = { top: 30, right: 82, bottom: 34, left: 18 };
+  const pw = width - pad.left - pad.right;
+  const ph = height - pad.top - pad.bottom;
+
+  const allVals = series.flatMap((p) => [p.sp500Idx, p.btcIdx, 100]);
+  const rawMin = Math.min(...allVals);
+  const rawMax = Math.max(...allVals);
+  const span = Math.max(4, rawMax - rawMin);
+  const minV = rawMin - span * 0.1;
+  const maxV = rawMax + span * 0.1;
+
+  const rx = (i) => pad.left + (i / Math.max(1, series.length - 1)) * pw;
+  const ry = (v) => pad.top + ph - ((v - minV) / Math.max(1e-9, maxV - minV)) * ph;
+
+  // Siatka % zmiany względem początku okna (Baza = 100 → 0%)
+  ctx.strokeStyle = PALETTE.grid;
+  ctx.lineWidth = 1;
+  ctx.font = '500 10px "JetBrains Mono", monospace';
+  ctx.fillStyle = PALETTE.muted;
+  ctx.textAlign = 'left';
+  for (let i = 0; i <= 4; i++) {
+    const v = minV + ((maxV - minV) * i) / 4;
+    const y = ry(v);
+    ctx.beginPath();
+    ctx.moveTo(pad.left, y);
+    ctx.lineTo(pad.left + pw, y);
+    ctx.stroke();
+    const rel = v - 100;
+    ctx.fillText(`${rel >= 0 ? '+' : ''}${rel.toFixed(1)}%`, pad.left + pw + 8, y + 3.5);
+  }
+
+  // Linia bazowa 0% (100 pkt)
+  const y0 = ry(100);
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.moveTo(pad.left, y0);
+  ctx.lineTo(pad.left + pw, y0);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Cieniowana strefa rozbieżności (spread S&P 500 vs BTC)
+  for (let i = 1; i < series.length; i++) {
+    const btcAhead = series[i].btcIdx >= series[i].sp500Idx;
+    ctx.beginPath();
+    ctx.moveTo(rx(i - 1), ry(series[i - 1].btcIdx));
+    ctx.lineTo(rx(i), ry(series[i].btcIdx));
+    ctx.lineTo(rx(i), ry(series[i].sp500Idx));
+    ctx.lineTo(rx(i - 1), ry(series[i - 1].sp500Idx));
+    ctx.closePath();
+    ctx.fillStyle = btcAhead ? 'rgba(16, 185, 129, 0.16)' : 'rgba(251, 191, 36, 0.15)';
+    ctx.fill();
+  }
+
+  // Rysowanie obu wstęg 3D z ciemną otoczką (zero zlewania!)
+  const drawRibbon = (key, color, glow, widthPx) => {
+    ctx.beginPath();
+    series.forEach((p, i) => (i === 0 ? ctx.moveTo(rx(i), ry(p[key]) + 3) : ctx.lineTo(rx(i), ry(p[key]) + 3)));
+    ctx.strokeStyle = 'rgba(2, 6, 16, 0.88)';
+    ctx.lineWidth = widthPx + 2.8;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    ctx.save();
+    ctx.shadowColor = glow;
+    ctx.shadowBlur = 11;
+    ctx.beginPath();
+    series.forEach((p, i) => (i === 0 ? ctx.moveTo(rx(i), ry(p[key])) : ctx.lineTo(rx(i), ry(p[key]))));
+    ctx.strokeStyle = color;
+    ctx.lineWidth = widthPx;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  drawRibbon('sp500Idx', '#FBBF24', 'rgba(251, 191, 36, 0.85)', 2.5);
+  drawRibbon('btcIdx', '#34D399', 'rgba(52, 211, 153, 0.90)', 2.8);
+
+  // Odkolizyjne znaczniki końcowe S&P 500 i BTC
+  const last = series[series.length - 1];
+  const tags = [
+    { name: `S&P 500 ${macroContext.sp500VsBtc.sp500PeriodPct >= 0 ? '+' : ''}${macroContext.sp500VsBtc.sp500PeriodPct}%`, y: ry(last.sp500Idx), color: '#FBBF24' },
+    { name: `BTC ${macroContext.sp500VsBtc.btcPeriodPct >= 0 ? '+' : ''}${macroContext.sp500VsBtc.btcPeriodPct}%`, y: ry(last.btcIdx), color: '#34D399' }
+  ].sort((a, b) => a.y - b.y);
+  if (tags[1].y - tags[0].y < 16) {
+    tags[1].y = Math.min(pad.top + ph - 4, tags[0].y + 16);
+  }
+  ctx.font = '700 10px "JetBrains Mono", monospace';
+  tags.forEach((tg) => {
+    const tw = ctx.measureText(tg.name).width + 10;
+    const lx = pad.left + pw - tw - 4;
+    ctx.fillStyle = 'rgba(4, 8, 16, 0.92)';
+    ctx.strokeStyle = tg.color;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.roundRect(lx, tg.y - 8, tw, 15, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = tg.color;
+    ctx.textAlign = 'left';
+    ctx.fillText(tg.name, lx + 5, tg.y + 2.5);
+  });
+
+  // Oś dat na dole (bez przycinania)
+  ctx.fillStyle = PALETTE.muted;
+  ctx.font = '500 10px "JetBrains Mono", monospace';
+  const ticks = 4;
+  for (let i = 0; i <= ticks; i++) {
+    const idx = Math.floor((i / ticks) * (series.length - 1));
+    ctx.textAlign = i === 0 ? 'left' : i === ticks ? 'right' : 'center';
+    ctx.fillText(series[idx].label, rx(idx), height - 10);
+  }
+
+  // Górna odznaka korelacji 30d
+  const corr = macroContext.sp500VsBtc.corr30d;
+  const corrTxt = `Korelacja 30d (S&P 500 ↔ BTC): ${corr != null ? corr.toFixed(2) : '—'}`;
+  ctx.font = '700 10.5px "Plus Jakarta Sans", sans-serif';
+  const ctw = ctx.measureText(corrTxt).width + 14;
+  ctx.fillStyle = 'rgba(4, 8, 16, 0.92)';
+  ctx.strokeStyle = 'rgba(96, 165, 250, 0.55)';
+  ctx.beginPath();
+  ctx.roundRect(pad.left + 2, 6, ctw, 18, 5);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#BFDBFE';
+  ctx.textAlign = 'left';
+  ctx.fillText(corrTxt, pad.left + 9, 18.5);
 }
 
 /* MINI SPARKLINE 3D (Z POŚWIATĄ I GRADIENTEM) DO TABELI TOP 100 */

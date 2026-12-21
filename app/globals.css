@@ -1510,9 +1510,70 @@ html, body {
   margin-bottom: 20px;
 }
 
+/* Panel Makro S&P 500 vs BTC i narzedzia Szybki Start (321 Crypto) */
+.macro-hero-panel {
+  margin-bottom: 26px;
+}
+
+.macro-grid {
+  display: grid;
+  grid-template-columns: 1.32fr 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.chart-macro-wrap {
+  height: 236px;
+  margin-bottom: 10px;
+}
+
+.macro-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.macro-kpi-box {
+  background: rgba(8, 13, 24, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.szybki-start-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.fib-levels-row {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.fib-pill {
+  background: rgba(8, 13, 24, 0.84);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 8px;
+  padding: 7px 8px;
+  text-align: center;
+}
+
+.fib-pill.golden {
+  border-color: rgba(251, 191, 36, 0.65);
+  background: linear-gradient(155deg, rgba(245, 158, 11, 0.22), rgba(8, 13, 24, 0.92));
+}
+
 @media (max-width: 1100px) {
   .impact-bars-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .anomaly-cols-grid, .detail-4h-strip { grid-template-columns: 1fr; }
+  .anomaly-cols-grid, .detail-4h-strip, .macro-grid, .szybki-start-grid { grid-template-columns: 1fr; }
+  .fib-levels-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 .ind-full-wrap canvas {

@@ -15,6 +15,7 @@ import {
   drawMovingAverages3D,
   drawHistoricalWaves3D,
   drawAccuracyTrend3D,
+  drawSp500VsBtc3D,
   QUICK_PAD,
   DETAIL_PAD,
   makeSparklinePoints,
@@ -74,6 +75,7 @@ export default function KryptoRadarApp() {
   const [interval, setIntervalMode] = useState('1d');
   const [rangeDays, setRangeDays] = useState(30);
   const [chartStyle, setChartStyle] = useState('line');
+  const [showFibOverlay, setShowFibOverlay] = useState(true);
 
   // Migawki i Backtest
   const [snapshotsData, setSnapshotsData] = useState(null);
@@ -135,6 +137,7 @@ export default function KryptoRadarApp() {
 
   // Referencje do płócien 3D Canvas
   const accuracyCanvasRef = useRef(null);
+  const macroCanvasRef = useRef(null);
   const scatterRef = useRef(null);
   const scatterTipRef = useRef(null);
   const fullScatterRef = useRef(null);
@@ -589,6 +592,9 @@ export default function KryptoRadarApp() {
       if (overview.accuracyReport) {
         drawAccuracyTrend3D(accuracyCanvasRef.current, overview.accuracyReport);
       }
+      if (overview.macroContext) {
+        drawSp500VsBtc3D(macroCanvasRef.current, overview.macroContext);
+      }
       drawOpportunityScatter3D(
         scatterRef.current,
         scatterTipRef.current,
@@ -669,7 +675,8 @@ export default function KryptoRadarApp() {
         detail,
         chartStyle,
         detailHoverIdx,
-        setDetailHoverIdx
+        setDetailHoverIdx,
+        showFibOverlay
       );
       const ind = detail.indicators || {};
       const sharedDetailOpts = {
@@ -677,7 +684,8 @@ export default function KryptoRadarApp() {
         padRight: DETAIL_PAD.right,
         totalSlots,
         hoverIdx: detailHoverIdx,
-        onHoverIdx: setDetailHoverIdx
+        onHoverIdx: setDetailHoverIdx,
+        divergences: detail.divergences || []
       };
       drawRsi3D(detailRsiRef.current, ind.rsi, sharedDetailOpts);
       drawMacd3D(detailMacdRef.current, ind.macd, ind.signal, ind.histogram, sharedDetailOpts);
@@ -718,7 +726,8 @@ export default function KryptoRadarApp() {
     detailHoverIdx,
     quickHoverIdx,
     indicatorScale,
-    expandedInd
+    expandedInd,
+    showFibOverlay
   ]);
 
   useEffect(() => {
@@ -1521,6 +1530,108 @@ export default function KryptoRadarApp() {
               )}
             </article>
 
+            {/* KONTEKST MAKRO 3D: S&P 500 VS BITCOIN (BTC), DXY, ROPA/CPI, BTC.D I FEAR & GREED (METODOLOGIA 321 CRYPTO) */}
+            {overview?.macroContext && (
+              <article className="panel glass-slab macro-hero-panel">
+                <div className="panel-head">
+                  <div>
+                    <h2>Kontekst Makro 3D: S&amp;P 500 vs Bitcoin (BTC) i filary „Szybki Start” (321 Crypto)</h2>
+                    <p className="panel-sub">
+                      Porównanie na żywo indeksu <strong>S&amp;P 500 (^GSPC)</strong> z <strong>BTC</strong> (korelacja 30d), siłą dolara (<strong>DXY</strong>), ropą/inflacją (<strong>WTI/CPI</strong>), dominacją <strong>BTC.D</strong> i sentymentem <strong>Fear &amp; Greed</strong>.
+                    </p>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span
+                      className={`badge ${
+                        overview.macroContext.regime.key === 'risk_on'
+                          ? 'badge-up'
+                          : overview.macroContext.regime.key === 'risk_off'
+                          ? 'badge-down'
+                          : 'badge-amber'
+                      }`}
+                    >
+                      {overview.macroContext.regime.label} ({overview.macroContext.regime.score}/100)
+                    </span>
+                    <div className="legend-inline">
+                      <span><i className="line-swatch sw-ema21" />S&amp;P 500</span>
+                      <span><i className="line-swatch sw-support" />Bitcoin (BTC)</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="macro-grid">
+                  <div>
+                    <div className="chart-wrap chart-macro-wrap">
+                      <canvas ref={macroCanvasRef} />
+                    </div>
+                    <div className="panel-sub" style={{ color: '#E2E8F0' }}>
+                      <strong>Wniosek S&amp;P 500 ↔ BTC:</strong> {overview.macroContext.sp500VsBtc.decouplingNote}{' '}
+                      <span className="text-muted">{overview.macroContext.regime.note}</span>
+                    </div>
+                  </div>
+
+                  <div className="macro-kpi-grid">
+                    <div className="macro-kpi-box">
+                      <span className="panel-sub">S&amp;P 500 (^GSPC)</span>
+                      <strong className="mono" style={{ fontSize: 16, color: '#FDE68A' }}>
+                        {overview.macroContext.sp500?.price?.toLocaleString('pl-PL') ?? '—'}{' '}
+                        <small className={(overview.macroContext.sp500?.change1dPct ?? 0) >= 0 ? 'text-up' : 'text-down'}>
+                          {overview.macroContext.sp500 ? fmtPct(overview.macroContext.sp500.change1dPct) : ''}
+                        </small>
+                      </strong>
+                      <span className="panel-sub" style={{ fontSize: 11.2 }}>
+                        {overview.macroContext.sp500?.aboveEma21 ? '✓ Nad EMA 21' : '⚠️ Pod EMA 21'} ·{' '}
+                        {overview.macroContext.sp500?.aboveEma50 ? 'Nad EMA 50' : 'Pod EMA 50'} (5d: {fmtPct(overview.macroContext.sp500?.change5dPct)})
+                      </span>
+                    </div>
+
+                    <div className="macro-kpi-box">
+                      <span className="panel-sub">DXY (Indeks Dolara) · Ropa WTI (CPI)</span>
+                      <strong className="mono" style={{ fontSize: 15, color: '#FFFFFF' }}>
+                        DXY {overview.macroContext.dxy?.price ?? '—'}{' '}
+                        <span className="text-muted">·</span> WTI ${overview.macroContext.oil?.price ?? '—'}
+                      </strong>
+                      <span className="panel-sub" style={{ fontSize: 11.2 }}>
+                        {overview.macroContext.oil?.cpiHint || 'Monitor wpływu makro na politykę Fed'}
+                      </span>
+                    </div>
+
+                    <div className="macro-kpi-box">
+                      <span className="panel-sub">Dominacja BTC.D · Kapitalizacja TOTAL</span>
+                      <strong className="mono text-accent" style={{ fontSize: 15 }}>
+                        BTC.D {overview.macroContext.cryptoGlobal?.btcDominance ?? '—'}% ·{' '}
+                        {fmtUsdCompact(overview.macroContext.cryptoGlobal?.totalMarketCapUsd)}
+                      </strong>
+                      <span className="panel-sub" style={{ fontSize: 11.2 }}>
+                        {overview.macroContext.cryptoGlobal?.altRotationLabel}
+                      </span>
+                    </div>
+
+                    <div className="macro-kpi-box">
+                      <span className="panel-sub">Crypto Fear &amp; Greed (Psychologia rynku)</span>
+                      <strong
+                        className={`mono ${
+                          (overview.macroContext.fearGreed?.value ?? 50) <= 25
+                            ? 'text-amber'
+                            : (overview.macroContext.fearGreed?.value ?? 50) >= 70
+                            ? 'text-down'
+                            : 'text-up'
+                        }`}
+                        style={{ fontSize: 15 }}
+                      >
+                        {overview.macroContext.fearGreed?.value ?? '—'}/100 · {overview.macroContext.fearGreed?.label}
+                      </strong>
+                      <span className="panel-sub" style={{ fontSize: 11.2 }}>
+                        {overview.macroContext.fearGreed?.trendingUp
+                          ? '↗ Sentyment odbija z dołka (strefa kontrariańska)'
+                          : 'Zasada Szybki Start: kupuj w strachu przy potwierdzeniu, nie w euforii'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </article>
+            )}
+
             <div className="section-header glass-header-strip">
               <div>
                 <h2 style={{ margin: '0 0 6px', fontSize: 22, fontWeight: 800, color: '#FFFFFF' }}>
@@ -2105,6 +2216,15 @@ export default function KryptoRadarApp() {
                   </button>
                 </div>
 
+                <label className="toggle-chip" style={{ padding: '6px 10px', fontSize: 12 }}>
+                  <input
+                    type="checkbox"
+                    checked={showFibOverlay}
+                    onChange={(e) => setShowFibOverlay(e.target.checked)}
+                  />
+                  <span>Golden Pocket (Fib 0.618–0.65)</span>
+                </label>
+
                 {detail?.coin && (
                   <button
                     className="btn btn-primary btn-sm"
@@ -2271,6 +2391,24 @@ export default function KryptoRadarApp() {
                         <div ref={detailTipRef} className="chart-tooltip hidden" />
                       </div>
 
+                      {/* Pasek wszystkich wykrytych dywergencji naniesionych na wykresy ceny, RSI i MACD */}
+                      {detail.divergences?.length > 0 && (
+                        <div className="sync-readout-bar" style={{ gap: 8, justifyContent: 'flex-start' }}>
+                          <strong style={{ color: '#FFFFFF', fontSize: 11.5 }}>
+                            Wykryte dywergencje na wykresach ({detail.divergences.length}):
+                          </strong>
+                          {detail.divergences.map((d) => (
+                            <span
+                              key={d.id}
+                              className={`badge ${d.direction === 'bullish' ? 'badge-up' : 'badge-down'}`}
+                              title={d.detail}
+                            >
+                              {d.shortLabel}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
                       {/* Pasek zsynchronizowanego odczytu pionowego (dla najechanego dnia/godziny) */}
                       {detailHoverIdx != null && detail.candles?.[detailHoverIdx] && (
                         <div className="sync-readout-bar mono">
@@ -2417,6 +2555,118 @@ export default function KryptoRadarApp() {
                         </>
                       )}
                     </article>
+
+                    {/* NARZĘDZIA „SZYBKI START” (321 CRYPTO): FIBONACCI GOLDEN POCKET, SFP, DYWERGENCJA RSI I PLAN RISK/REWARD (R:R) */}
+                    {detail.szybkiStart && (
+                      <article className="panel glass-slab">
+                        <div className="panel-head">
+                          <div>
+                            <h2>Narzędzia „Szybki Start” (321 Crypto) — Fibonacci, SFP, Dywergencja RSI i Risk/Reward</h2>
+                            <p className="panel-sub">{detail.szybkiStart.fibZoneLabel}</p>
+                          </div>
+                          <span
+                            className={`badge ${
+                              detail.szybkiStart.riskPlan.attractiveRR ? 'badge-up' : 'badge-amber'
+                            } mono`}
+                          >
+                            Risk / Reward: 1 : {detail.szybkiStart.riskPlan.rrRatio2}
+                          </span>
+                        </div>
+
+                        <div className="fib-levels-row">
+                          <div className="fib-pill">
+                            <div className="panel-sub" style={{ fontSize: 10.5 }}>Fib 0.382</div>
+                            <strong className="mono" style={{ fontSize: 12 }}>{fmtPrice(detail.szybkiStart.fib.retracement382)}</strong>
+                          </div>
+                          <div className="fib-pill">
+                            <div className="panel-sub" style={{ fontSize: 10.5 }}>Fib 0.500</div>
+                            <strong className="mono" style={{ fontSize: 12 }}>{fmtPrice(detail.szybkiStart.fib.retracement500)}</strong>
+                          </div>
+                          <div className="fib-pill golden">
+                            <div style={{ fontSize: 10.5, color: '#FDE68A', fontWeight: 700 }}>Golden Pocket</div>
+                            <strong className="mono" style={{ fontSize: 11.5, color: '#FFFFFF' }}>
+                              {fmtPrice(detail.szybkiStart.fib.goldenPocketLow)}–{fmtPrice(detail.szybkiStart.fib.goldenPocketHigh)}
+                            </strong>
+                          </div>
+                          <div className="fib-pill">
+                            <div className="panel-sub" style={{ fontSize: 10.5 }}>Fib 0.786</div>
+                            <strong className="mono" style={{ fontSize: 12 }}>{fmtPrice(detail.szybkiStart.fib.retracement786)}</strong>
+                          </div>
+                          <div className="fib-pill">
+                            <div className="panel-sub" style={{ fontSize: 10.5 }}>Cel 1.272 Fib</div>
+                            <strong className="mono text-accent" style={{ fontSize: 12 }}>{fmtPrice(detail.szybkiStart.fib.ext1272)}</strong>
+                          </div>
+                          <div className="fib-pill">
+                            <div className="panel-sub" style={{ fontSize: 10.5 }}>Cel 1.618 Fib</div>
+                            <strong className="mono text-up" style={{ fontSize: 12 }}>{fmtPrice(detail.szybkiStart.fib.ext1618)}</strong>
+                          </div>
+                        </div>
+
+                        <div className="szybki-start-grid">
+                          <div className="exit-cond-item">
+                            <strong
+                              className={
+                                detail.szybkiStart.sfp.type === 'bullish'
+                                  ? 'text-up'
+                                  : detail.szybkiStart.sfp.type === 'bearish'
+                                  ? 'text-down'
+                                  : 'text-accent'
+                              }
+                              style={{ display: 'block', marginBottom: 3 }}
+                            >
+                              {detail.szybkiStart.sfp.label}
+                            </strong>
+                            <div className="panel-sub" style={{ fontSize: 11.4 }}>{detail.szybkiStart.sfp.detail}</div>
+                          </div>
+
+                          <div className="exit-cond-item">
+                            <strong
+                              className={
+                                detail.szybkiStart.divergence.type === 'bullish'
+                                  ? 'text-up'
+                                  : detail.szybkiStart.divergence.type === 'bearish'
+                                  ? 'text-down'
+                                  : 'text-accent'
+                              }
+                              style={{ display: 'block', marginBottom: 3 }}
+                            >
+                              {detail.szybkiStart.divergence.label}
+                            </strong>
+                            <div className="panel-sub" style={{ fontSize: 11.4 }}>{detail.szybkiStart.divergence.detail}</div>
+                          </div>
+                        </div>
+
+                        <div className="backtest-kpi-grid" style={{ marginBottom: 8 }}>
+                          <div className="qm-box">
+                            <span>Stop Loss (obrona)</span>
+                            <strong className="mono text-down">
+                              {fmtPrice(detail.szybkiStart.riskPlan.stopLoss)} (-{detail.szybkiStart.riskPlan.riskPct}%)
+                            </strong>
+                          </div>
+                          <div className="qm-box">
+                            <span>Take Profit 1</span>
+                            <strong className="mono text-accent">
+                              {fmtPrice(detail.szybkiStart.riskPlan.tp1)} (+{detail.szybkiStart.riskPlan.reward1Pct}%)
+                            </strong>
+                          </div>
+                          <div className="qm-box">
+                            <span>Take Profit 2</span>
+                            <strong className="mono text-up">
+                              {fmtPrice(detail.szybkiStart.riskPlan.tp2)} (+{detail.szybkiStart.riskPlan.reward2Pct}%)
+                            </strong>
+                          </div>
+                          <div className="qm-box">
+                            <span>Stosunek R:R (TP1 / TP2)</span>
+                            <strong className="mono text-up">
+                              1:{detail.szybkiStart.riskPlan.rrRatio1} / 1:{detail.szybkiStart.riskPlan.rrRatio2}
+                            </strong>
+                          </div>
+                        </div>
+                        <div className="panel-sub" style={{ color: '#E2E8F0' }}>
+                          {detail.szybkiStart.riskPlan.verdict}
+                        </div>
+                      </article>
+                    )}
 
                     {/* OPTYMALNY HORYZONT WZROSTU (1d / 7d / 10d / 14d) ORAZ REGUŁY WYJŚCIA Z PROJEKTU (EMA / MACD / RSI) */}
                     {(detail.optimalHorizons || detail.exitSignal) && (
