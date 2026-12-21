@@ -3787,19 +3787,141 @@ html[data-theme='light'] main b.text-accent {
 html[data-theme='light'] main .text-amber,
 html[data-theme='light'] main strong.text-amber,
 html[data-theme='light'] main b.text-amber,
-html[data-theme='light'] main strong[style*='FDE68A'],
-html[data-theme='light'] main b[style*='FDE68A'] {
+html[data-theme='light'] main [style*='FDE68A'],
+html[data-theme='light'] main [style*='253, 230, 138'],
+html[data-theme='light'] main [style*='251, 191, 36'],
+html[data-theme='light'] main [style*='254, 243, 199'] {
   color: #B45309 !important;
 }
 
-html[data-theme='light'] main strong[style*='C4B5FD'],
-html[data-theme='light'] main b[style*='C4B5FD'],
-html[data-theme='light'] main strong[style*='C084FC'] {
+html[data-theme='light'] main [style*='C4B5FD'],
+html[data-theme='light'] main [style*='C084FC'],
+html[data-theme='light'] main [style*='E9D5FF'],
+html[data-theme='light'] main [style*='196, 181, 253'],
+html[data-theme='light'] main [style*='192, 132, 252'],
+html[data-theme='light'] main [style*='233, 213, 255'],
+html[data-theme='light'] main [style*='167, 139, 250'] {
   color: #6D28D9 !important;
 }
 
-html[data-theme='light'] main .ai-briefing-card strong[style*='93C5FD'] {
-  color: #1D289E !important;
+html[data-theme='light'] main [style*='93C5FD'],
+html[data-theme='light'] main [style*='BFDBFE'],
+html[data-theme='light'] main [style*='DBEAFE'],
+html[data-theme='light'] main [style*='147, 197, 253'],
+html[data-theme='light'] main [style*='191, 219, 254'],
+html[data-theme='light'] main [style*='219, 234, 254'],
+html[data-theme='light'] main [style*='96, 165, 250'],
+html[data-theme='light'] main [style*='125, 211, 252'] {
+  color: #1D4ED8 !important;
+}
+
+html[data-theme='light'] main [style*='A7F3D0'],
+html[data-theme='light'] main [style*='6EE7B7'],
+html[data-theme='light'] main [style*='167, 243, 208'],
+html[data-theme='light'] main [style*='110, 231, 183'],
+html[data-theme='light'] main [style*='52, 211, 153'] {
+  color: #047857 !important;
+}
+
+html[data-theme='light'] main [style*='FECACA'],
+html[data-theme='light'] main [style*='FDA4AF'],
+html[data-theme='light'] main [style*='254, 202, 202'],
+html[data-theme='light'] main [style*='253, 164, 175'],
+html[data-theme='light'] main [style*='248, 113, 113'] {
+  color: #B91C1C !important;
+}
+
+/* Globalna korekta białych/jasnoszarych inline kolorów na jasnych kartach (React serializuje hex -> rgb(...)) */
+html[data-theme='light'] main [style*='255, 255, 255']:not(.btn-primary):not(.seg-btn.active):not(.tool-btn.active),
+html[data-theme='light'] main [style*='248, 250, 252']:not(.btn-primary):not(.seg-btn.active):not(.tool-btn.active),
+html[data-theme='light'] main [style*='241, 245, 249']:not(.btn-primary):not(.seg-btn.active):not(.tool-btn.active),
+html[data-theme='light'] main [style*='226, 232, 240']:not(.btn-primary):not(.seg-btn.active):not(.tool-btn.active),
+html[data-theme='light'] main [style*='203, 213, 225']:not(.btn-primary):not(.seg-btn.active):not(.tool-btn.active),
+html[data-theme='light'] main [style*='#FFFFFF']:not(.btn-primary):not(.seg-btn.active):not(.tool-btn.active),
+html[data-theme='light'] main [style*='#ffffff']:not(.btn-primary):not(.seg-btn.active):not(.tool-btn.active),
+html[data-theme='light'] main [style*='#E2E8F0']:not(.btn-primary):not(.seg-btn.active):not(.tool-btn.active),
+html[data-theme='light'] main [style*='#CBD5E1']:not(.btn-primary):not(.seg-btn.active):not(.tool-btn.active),
+html[data-theme='light'] main h1,
+html[data-theme='light'] main h2,
+html[data-theme='light'] main h3,
+html[data-theme='light'] main h4,
+html[data-theme='light'] main .c321-video-title,
+html[data-theme='light'] main .c321-video-title a,
+html[data-theme='light'] main .news-summary-meta strong,
+html[data-theme='light'] main .ai-briefing-card strong,
+html[data-theme='light'] main .c321-topics-box strong {
+  color: #0F172A !important;
+}
+
+html[data-theme='light'] main .section-desc,
+html[data-theme='light'] main .c321-report-body,
+html[data-theme='light'] main .c321-report-body p,
+html[data-theme='light'] main .c321-takeaways li,
+html[data-theme='light'] main .c321-chapters,
+html[data-theme='light'] main .gate-banner,
+html[data-theme='light'] main .gate-banner strong {
+  color: #1E293B !important;
+}
+
+html[data-theme='light'] main .c321-report-label {
+  color: #1D4ED8 !important;
+}
+
+html[data-theme='light'] main .glass-header-strip {
+  background: linear-gradient(166deg, #FFFFFF 0%, #F4F8FF 100%) !important;
+  border-color: rgba(173, 200, 244, 0.85) !important;
+  color: #0F172A !important;
+  box-shadow: 0 10px 24px -8px rgba(30, 58, 138, 0.14), inset 0 1px 0 #FFFFFF !important;
+}
+
+html[data-theme='light'] main .gate-banner.locked {
+  background: linear-gradient(160deg, #FEF2F2 0%, #FEE2E2 100%) !important;
+  border-color: rgba(220, 38, 38, 0.35) !important;
+  color: #7F1D1D !important;
+}
+
+html[data-theme='light'] main .gate-banner.locked strong {
+  color: #991B1B !important;
+}
+
+html[data-theme='light'] main .gate-banner.unlocked {
+  background: linear-gradient(160deg, #ECFDF5 0%, #D1FAE5 100%) !important;
+  border-color: rgba(5, 150, 105, 0.35) !important;
+  color: #064E3B !important;
+}
+
+/* Zachowanie czytelnego białego tekstu na ciemnych przyciskach i ciemnych polach wewnątrz trybu jasnego */
+html[data-theme='light'] main .btn-primary,
+html[data-theme='light'] main .btn-primary *,
+html[data-theme='light'] main .seg-btn.active,
+html[data-theme='light'] main .seg-btn.active *,
+html[data-theme='light'] main .tool-btn.active,
+html[data-theme='light'] main .tool-btn.active *,
+html[data-theme='light'] main .c321-order-pill,
+html[data-theme='light'] main .c321-dur-pill {
+  color: #FFFFFF !important;
+}
+
+html[data-theme='light'] main .dep3d-stage,
+html[data-theme='light'] main .dep3d-stage * {
+  color: #E2E8F0 !important;
+}
+
+html[data-theme='light'] .modal-card,
+html[data-theme='light'] .hover-popover,
+html[data-theme='light'] .alert-toast {
+  background: linear-gradient(166deg, #FFFFFF 0%, #F3F8FF 100%) !important;
+  border-color: rgba(173, 200, 244, 0.9) !important;
+  color: #0F172A !important;
+  box-shadow: 0 24px 54px rgba(15, 23, 42, 0.22) !important;
+}
+
+html[data-theme='light'] .modal-card h2,
+html[data-theme='light'] .modal-card strong,
+html[data-theme='light'] .hover-popover strong,
+html[data-theme='light'] .alert-toast strong,
+html[data-theme='light'] .alert-toast div {
+  color: #0F172A !important;
 }
 
 html[data-theme='light'] main .panel-sub,
@@ -3982,6 +4104,30 @@ html[data-theme='light'] main .source-chip {
   background: #E8F0FE !important;
   border-color: rgba(147, 179, 238, 0.72) !important;
   color: #1E3A8A !important;
+}
+
+html[data-theme='light'] main .badge-up {
+  background: #DCFCE7 !important;
+  border-color: rgba(22, 163, 74, 0.4) !important;
+  color: #166534 !important;
+}
+
+html[data-theme='light'] main .badge-down {
+  background: #FEE2E2 !important;
+  border-color: rgba(220, 38, 38, 0.38) !important;
+  color: #991B1B !important;
+}
+
+html[data-theme='light'] main .badge-amber {
+  background: #FEF3C7 !important;
+  border-color: rgba(217, 119, 6, 0.42) !important;
+  color: #92400E !important;
+}
+
+html[data-theme='light'] main .badge-neutral {
+  background: #EEF2F7 !important;
+  border-color: rgba(148, 163, 184, 0.45) !important;
+  color: #1E293B !important;
 }
 
 html[data-theme='light'] main .amp-pill {

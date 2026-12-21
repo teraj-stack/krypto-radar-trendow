@@ -5132,7 +5132,9 @@ export default function KryptoRadarApp() {
                     disabled={chLoading}
                     onClick={onRefresh}
                   >
-                    {chLoading ? 'Analizuję 20 filmów (AI)…' : '↻ Odśwież 20 filmów i syntezę AI'}
+                    {chLoading
+                      ? 'Odświeżam z YouTube RSS…'
+                      : `↻ Odśwież (${chData?.videos?.length || 15} filmów i syntezę AI)`}
                   </button>
                 </div>
               </div>
@@ -5168,6 +5170,18 @@ export default function KryptoRadarApp() {
                             </>
                           )}{' '}
                           · Wyświetlenia: <strong>{chData.overviewSummary.totalViews.toLocaleString('pl-PL')}</strong>
+                          {chData.updatedAt && (
+                            <>
+                              {' '}· Zaktualizowano:{' '}
+                              <strong className="mono">
+                                {new Date(chData.updatedAt).toLocaleTimeString('pl-PL', {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                  second: '2-digit'
+                                })}
+                              </strong>
+                            </>
+                          )}
                         </p>
                       </div>
                       <span className="badge badge-accent">{chData.overviewSummary.aiModelLabel}</span>
