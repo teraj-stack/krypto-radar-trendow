@@ -1215,22 +1215,22 @@ export default function KryptoRadarApp() {
                   {overview?.learning && (
                     <div className="weights-chip-row">
                       <span className="source-chip mono">
-                        Epoka samouczenia: <b>#{overview.learning.epoch}</b>
+                        Epoka 14d→5d: <b>#{overview.learning.epoch}</b>
                       </span>
                       <span className="source-chip mono">
-                        Trend {(overview.learning.weights.trend * 100).toFixed(0)}%
+                        Niska baza {((overview.learning.weights.lowBase ?? 0.22) * 100).toFixed(0)}%
                       </span>
                       <span className="source-chip mono">
-                        Historia {(overview.learning.weights.history * 100).toFixed(0)}%
+                        Anomalie 3–7d / 4H {((overview.learning.weights.anomaly ?? 0.22) * 100).toFixed(0)}%
                       </span>
                       <span className="source-chip mono">
-                        Wolumen {(overview.learning.weights.volume * 100).toFixed(0)}%
+                        EMA21/MACD/RSI {((overview.learning.weights.trend ?? 0.22) * 100).toFixed(0)}%
                       </span>
                       <span className="source-chip mono">
-                        RSI×{overview.learning.weights.rsiGain} · MACD×{overview.learning.weights.macdGain} · EMA×{overview.learning.weights.emaGain}
+                        Newsy {((overview.learning.weights.news ?? 0.18) * 100).toFixed(0)}%
                       </span>
                       <span className="source-chip mono">
-                        Katalog wiadomości: Top {overview.newsCatalogSize || 100} serwisów
+                        Widełki korekty: 5–7 dni · Wsparcie: 4H
                       </span>
                     </div>
                   )}
@@ -1376,6 +1376,149 @@ export default function KryptoRadarApp() {
                   )}
                 </div>
               </div>
+
+              {/* ANALIZA 14 DNI → WPŁYW NA OSTATNIE 5 DNI POZYTYWNYCH + KSZTAŁTY EMA 21 + ANOMALIE 3–7d + WSPARCIE 4H + WIDEŁKI KOREKTY 5–7 DNI */}
+              {overview?.accuracyReport?.attribution && (
+                <div className="attribution-box">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <div>
+                      <strong style={{ color: '#FFFFFF', fontSize: 14 }}>
+                        Mechanizm uczenia 14d → 5d: wpływ czynników, kształty przebicia EMA 21, anomalie (3–7d) i wsparcie 4H
+                      </strong>
+                      <div className="panel-sub" style={{ marginTop: 2 }}>
+                        {overview.accuracyReport.attribution.summaryText}
+                      </div>
+                    </div>
+                    {overview.accuracyReport.attribution.patternStats?.length > 0 && (
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {overview.accuracyReport.attribution.patternStats.slice(0, 3).map((ps) => (
+                          <span key={ps.key} className="badge badge-accent mono">
+                            {ps.label}: {ps.winRatePct}% (+{ps.avgMaxGainPct}%)
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="impact-bars-grid">
+                    {[
+                      ['Niskie wartości 14d', overview.accuracyReport.attribution.factorImpact.lowBasePct, '#34D399'],
+                      ['Anomalie 3–7d / 4H', overview.accuracyReport.attribution.factorImpact.anomalyPct, '#A78BFA'],
+                      ['Przebicia EMA 21 i kształty', overview.accuracyReport.attribution.factorImpact.predictiveTechPct, '#38BDF8'],
+                      ['Wiadomości Top 100', overview.accuracyReport.attribution.factorImpact.newsPct, '#FBBF24'],
+                      ['Wolumen i płynność', overview.accuracyReport.attribution.factorImpact.volumePct, '#94A3B8']
+                    ].map(([lbl, pct, col]) => (
+                      <div key={lbl} className="impact-bar-card">
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.2, gap: 6 }}>
+                          <span style={{ color: '#CBD5E1' }}>{lbl}</span>
+                          <strong className="mono" style={{ color: col }}>{pct}%</strong>
+                        </div>
+                        <div className="impact-bar-track">
+                          <div className="impact-bar-fill" style={{ width: `${Math.min(100, pct)}%`, background: col }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="anomaly-cols-grid">
+                    <div className="anomaly-col-card primary">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                        <strong style={{ color: '#E9D5FF', fontSize: 12.5 }}>
+                          ⚡ Anomalie opóźnionego wybicia (cel główny)
+                        </strong>
+                        <span className="badge badge-neutral mono">RSI &amp; MACD 3–7d ↑</span>
+                      </div>
+                      <div className="panel-sub" style={{ fontSize: 11.3 }}>
+                        Pozytywne RSI i MACD od 3–7 dni bez wybicia ceny (potencjał wybicia z opóźnieniem 5–7 dni):
+                      </div>
+                      {overview.accuracyReport.attribution.activeDelayedAnomalies?.length > 0 ? (
+                        overview.accuracyReport.attribution.activeDelayedAnomalies.slice(0, 3).map((a) => (
+                          <button
+                            key={a.id}
+                            type="button"
+                            className="anomaly-item-btn"
+                            onClick={() => openProjectProfile(a.id)}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+                              <strong>{a.name} ({a.symbol})</strong>
+                              <span className="mono text-accent">{a.patternLabel}</span>
+                            </div>
+                            <div className="panel-sub" style={{ fontSize: 11 }}>{a.reason}</div>
+                          </button>
+                        ))
+                      ) : (
+                        <div className="panel-sub" style={{ fontSize: 11.5 }}>
+                          Brak dziś stłumionych anomalii z pełnym 3–7d potwierdzeniem RSI/MACD — model skanuje dalej.
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="anomaly-col-card support4h">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                        <strong style={{ color: '#A7F3D0', fontSize: 12.5 }}>
+                          ✓ Wybicie EMA 21 + odbicie na wsparciu 4H
+                        </strong>
+                        <span className="badge badge-up mono">Średnie 4H</span>
+                      </div>
+                      <div className="panel-sub" style={{ fontSize: 11.3 }}>
+                        Wybicie + niewielka korekta z potwierdzonym wsparciem na 4-godzinnych średnich kroczących:
+                      </div>
+                      {overview.accuracyReport.attribution.confirmed4hPullbackBounces?.length > 0 ? (
+                        overview.accuracyReport.attribution.confirmed4hPullbackBounces.slice(0, 3).map((b) => (
+                          <button
+                            key={b.id}
+                            type="button"
+                            className="anomaly-item-btn"
+                            onClick={() => openProjectProfile(b.id)}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+                              <strong>{b.name} ({b.symbol})</strong>
+                              <span className="mono text-up">4H EMA21 {b.distEma21_4hPct >= 0 ? '+' : ''}{b.distEma21_4hPct}%</span>
+                            </div>
+                            <div className="panel-sub" style={{ fontSize: 11 }}>{b.reason}</div>
+                          </button>
+                        ))
+                      ) : (
+                        <div className="panel-sub" style={{ fontSize: 11.5 }}>
+                          Obecnie brak świeżych retestów nad wsparciem 4H — sprawdzaj po zakończeniu korekty.
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="anomaly-col-card correction">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                        <strong style={{ color: '#FDE68A', fontSize: 12.5 }}>
+                          ⏳ Widełki korekty (5–7 dni wzrostu)
+                        </strong>
+                        <span className="badge badge-amber mono">Ochrona przed górką</span>
+                      </div>
+                      <div className="panel-sub" style={{ fontSize: 11.3 }}>
+                        Wstrzymane po rajdzie 5–7d — oczekiwana korekta; powrót dopiero po potwierdzeniu odbicia na EMA 21 / 4H:
+                      </div>
+                      {overview.accuracyReport.attribution.overextendedFiltered?.length > 0 ? (
+                        overview.accuracyReport.attribution.overextendedFiltered.slice(0, 3).map((ov) => (
+                          <button
+                            key={ov.id}
+                            type="button"
+                            className="anomaly-item-btn"
+                            onClick={() => openProjectProfile(ov.id)}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+                              <strong>{ov.name} ({ov.symbol})</strong>
+                              <span className="mono text-amber">7d: +{ov.recent7dMovePct}%</span>
+                            </div>
+                            <div className="panel-sub" style={{ fontSize: 11 }}>{ov.reason}</div>
+                          </button>
+                        ))
+                      ) : (
+                        <div className="panel-sub" style={{ fontSize: 11.5 }}>
+                          Brak skrajnie rozciągniętych projektów w kohorcie 14d (szeroki rynek po korekcie).
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
             </article>
 
             <div className="section-header glass-header-strip">
@@ -1760,11 +1903,25 @@ export default function KryptoRadarApp() {
                             <div className="sb-seg-news" style={{ width: `${(s.news * 0.19).toFixed(1)}%` }} />
                           </div>
                           <div className="top8-row-foot">
-                            <span>
-                              Horyzont: <b className="text-accent">{c.prediction.estimatedHorizonLabel || '7 dni'}</b> ·{' '}
-                              <b className={c.exitSignal?.action === 'EXIT' ? 'text-down' : c.exitSignal?.action === 'WATCH' ? 'text-amber' : 'text-up'}>
-                                {c.exitSignal?.action === 'EXIT' ? 'Sygnał wyjścia' : c.exitSignal?.action === 'WATCH' ? 'Ostrożnie' : 'Trzymaj'}
-                              </b>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <span
+                                className={`badge ${
+                                  c.entryPhaseKey === 'anomaly'
+                                    ? 'badge-accent'
+                                    : c.entryPhaseKey === 'bounce_4h' || c.entryPhaseKey === 'bounce'
+                                    ? 'badge-up'
+                                    : c.entryPhaseKey === 'correction_risk'
+                                    ? 'badge-amber'
+                                    : 'badge-neutral'
+                                }`}
+                              >
+                                {c.entryPhaseLabel || 'Baza 14d'}
+                              </span>
+                              {c.support4h && (
+                                <span className={`mono ${c.support4h.confirmed ? 'text-up' : 'text-muted'}`} style={{ fontSize: 11 }}>
+                                  4H: {c.support4h.confirmed ? 'OK' : `${c.support4h.distEma21_4hPct}%`}
+                                </span>
+                              )}
                             </span>
                             <span>
                               Szansa: <b className="text-up">{c.prediction.upwardChance}%</b> · {s.composite} pkt
@@ -1914,6 +2071,7 @@ export default function KryptoRadarApp() {
                     ['1d', 30, 'Dzienny 30d'],
                     ['1d', 90, '90 dni'],
                     ['1d', 180, '180 dni'],
+                    ['4h', 30, '4-godzinny (4H)'],
                     ['1h', 30, 'Godzinowy (1h)']
                   ].map(([iv, d, label]) => {
                     const isAct = interval === iv && (iv !== '1d' || rangeDays === d);
@@ -2024,13 +2182,75 @@ export default function KryptoRadarApp() {
                   </div>
                 </div>
 
+                {/* Pasek weryfikacji technicznej: Wsparcie 4H + Kształt przebicia EMA 21 + Okno 3–7d RSI/MACD */}
+                <div className="detail-4h-strip">
+                  <div className="glass-slab" style={{ padding: '12px 15px' }}>
+                    <div className="panel-sub">Wsparcie średnich kroczących 4H (EMA 9 / EMA 21 4H)</div>
+                    <strong
+                      className={detail.support4h?.confirmed ? 'text-up' : 'text-amber'}
+                      style={{ display: 'block', fontSize: 13.5, marginTop: 3 }}
+                    >
+                      {detail.support4h?.label || 'Ładowanie świec 4H…'}
+                    </strong>
+                    {detail.support4h && (
+                      <div className="panel-sub mono" style={{ marginTop: 4, fontSize: 11.5 }}>
+                        EMA 9 (4H): <b>{fmtPrice(detail.support4h.ema9_4h)}</b> · EMA 21 (4H):{' '}
+                        <b>{fmtPrice(detail.support4h.ema21_4h)}</b> ({detail.support4h.distEma21_4hPct >= 0 ? '+' : ''}
+                        {detail.support4h.distEma21_4hPct}%)
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="glass-slab" style={{ padding: '12px 15px' }}>
+                    <div className="panel-sub">Kształt wykresu przy przebiciu dziennej EMA 21</div>
+                    <strong className="text-accent" style={{ display: 'block', fontSize: 13.5, marginTop: 3 }}>
+                      {detail.chartPattern?.label || 'Analiza formacji…'}
+                    </strong>
+                    <div className="panel-sub mono" style={{ marginTop: 4, fontSize: 11.5 }}>
+                      Przebicie EMA 21 (1D):{' '}
+                      <b className={detail.chartPattern?.ema21Breakout ? 'text-up' : 'text-muted'}>
+                        {detail.chartPattern?.ema21Breakout
+                          ? `TAK (${detail.chartPattern.breakoutAgeDays === 0 ? 'dziś' : `${detail.chartPattern.breakoutAgeDays}d temu`})`
+                          : 'oczekuje'}
+                      </b>{' '}
+                      · Jakość układu: {detail.chartPattern?.quality ?? 0}/100
+                    </div>
+                  </div>
+
+                  <div className="glass-slab" style={{ padding: '12px 15px' }}>
+                    <div className="panel-sub">Spójność RSI i MACD (3–7 dni) i Widełki korekty (5–7d)</div>
+                    <strong
+                      className={
+                        detail.coin.entryPhaseKey === 'correction_risk'
+                          ? 'text-amber'
+                          : detail.indicatorPersistence3to7d?.both3to7Days
+                          ? 'text-up'
+                          : 'text-accent'
+                      }
+                      style={{ display: 'block', fontSize: 13.5, marginTop: 3 }}
+                    >
+                      {detail.coin.entryPhaseLabel || 'Analiza fazy wejścia'}
+                    </strong>
+                    <div className="panel-sub mono" style={{ marginTop: 4, fontSize: 11.5 }}>
+                      RSI pozytywny: <b>{detail.indicatorPersistence3to7d?.rsiPosDays ?? 0}/7 dni</b> · MACD pozytywny:{' '}
+                      <b>{detail.indicatorPersistence3to7d?.macdPosDays ?? 0}/7 dni</b>
+                    </div>
+                  </div>
+                </div>
+
                 <div className="grid-detail-main">
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 24, minWidth: 0 }}>
                     <article className="panel glass-slab">
                       <div className="panel-head">
                         <div>
                           <h2>
-                            Profil cenowy 3D — {detail.coin.name} ({interval === '1d' ? `${rangeDays} dni · 1 kolumna = 1 dzień` : 'interwał godzinowy 1h'})
+                            Profil cenowy 3D — {detail.coin.name} (
+                            {interval === '1d'
+                              ? `${rangeDays} dni · 1 kolumna = 1 dzień`
+                              : interval === '4h'
+                              ? 'interwał 4-godzinny (4H) · wsparcie średnich 4H'
+                              : 'interwał godzinowy 1h'}
+                            )
                           </h2>
                           <p className="panel-sub">
                             {detailLoading
