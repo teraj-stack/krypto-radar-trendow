@@ -971,7 +971,38 @@ export function drawPriceProfile3DChart(
     ctx.fillRect(vx, vy, barW, 2);
   });
 
-  // Linie Wsparcia i Oporu — czytelne etykiety na prawej strefie prognozy (nigdy nie nachodzą na świece!)
+  // Globalny rejestr odkolizyjny etykiet na wykresie (eliminuje nakładanie nawet przy wszystkich 6 nakładkach naraz!)
+  const chartLabelBoxes = [];
+  const collidesBox = (x, y, w, h, margin = 3) =>
+    chartLabelBoxes.some(
+      (b) => !(x + w + margin < b.x || x - margin > b.x + b.w || y + h + margin < b.y || y - margin > b.y + b.h)
+    );
+  const placeChartLabel = (x, y, w, h, preferUp = true, allowSkip = false) => {
+    const cx = Math.max(pad.left + 3, Math.min(pad.left + pw - w - 3, x));
+    const minY = pad.top + 3;
+    const maxY = pad.top + ph - h - 3;
+    const base = Math.max(minY, Math.min(maxY, y));
+    const step = h + 3;
+    const offsets = [0];
+    for (let k = 1; k <= 6; k++) {
+      if (preferUp) offsets.push(-k * step, k * step);
+      else offsets.push(k * step, -k * step);
+    }
+    for (const dy of offsets) {
+      const cy = Math.max(minY, Math.min(maxY, base + dy));
+      if (!collidesBox(cx, cy, w, h, 3)) {
+        const box = { x: cx, y: cy, w, h };
+        chartLabelBoxes.push(box);
+        return box;
+      }
+    }
+    if (allowSkip) return null;
+    const fallback = { x: cx, y: base, w, h };
+    chartLabelBoxes.push(fallback);
+    return fallback;
+  };
+
+  // Linie Wsparcia i Oporu — gdy aktywny Trend-Fib, lewa kolumna (pad.left + 8), bez kolizji z prawą strefą Fib!
   const drawLevel = (price, label, color) => {
     if (!price || price < minP || price > maxP) return;
     const y = yOf(price);
@@ -987,18 +1018,18 @@ export function drawPriceProfile3DChart(
     const text = `${label}: ${fmtPrice(price)}`;
     ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
     const tw = ctx.measureText(text).width + 10;
-    const lx = Math.max(splitX + 8, Math.min(pad.left + pw - tw - 4, splitX + 8));
-    const ly = Math.max(pad.top + 4, Math.min(pad.top + ph - 18, y - 16));
-    ctx.fillStyle = 'rgba(4, 8, 16, 0.90)';
+    const rawLx = cfg.showAutoTrendFib ? pad.left + 8 : Math.max(splitX + 8, Math.min(pad.left + pw - tw - 4, splitX + 8));
+    const pos = placeChartLabel(rawLx, y - 16, tw, 15, true, false);
+    ctx.fillStyle = 'rgba(4, 8, 16, 0.92)';
     ctx.beginPath();
-    ctx.roundRect(lx, ly, tw, 15, 4);
+    ctx.roundRect(pos.x, pos.y, tw, 15, 4);
     ctx.fill();
     ctx.strokeStyle = color;
     ctx.lineWidth = 0.85;
     ctx.stroke();
     ctx.fillStyle = color;
     ctx.textAlign = 'left';
-    ctx.fillText(text, lx + 5, ly + 11);
+    ctx.fillText(text, pos.x + 5, pos.y + 11);
   };
   drawLevel(levels.support, 'Wsparcie', PALETTE.up);
   drawLevel(levels.resistance, 'Opór', PALETTE.down);
@@ -1026,13 +1057,20 @@ export function drawPriceProfile3DChart(
     ctx.stroke();
     ctx.setLineDash([]);
 
-    ctx.fillStyle = '#FDE68A';
+    const gpTxt = 'Golden Pocket 0.618–0.65';
     ctx.font = '700 9.5px "JetBrains Mono", monospace';
+    const gpTw = ctx.measureText(gpTxt).width + 8;
+    const gpPos = placeChartLabel(pad.left + 6, yGpTop - 14, gpTw, 13, true, false);
+    ctx.fillStyle = 'rgba(4, 8, 16, 0.78)';
+    ctx.beginPath();
+    ctx.roundRect(gpPos.x, gpPos.y, gpTw, 13, 3);
+    ctx.fill();
+    ctx.fillStyle = '#FDE68A';
     ctx.textAlign = 'left';
-    ctx.fillText('Golden Pocket 0.618–0.65 Fib', pad.left + 6, Math.max(pad.top + 12, yGpTop - 4));
+    ctx.fillText(gpTxt, gpPos.x + 4, gpPos.y + 9.5);
   }
 
-  // NAKŁADKA 321 CRYPTO (2:28 / 3:03 / 6:15): AUTO STREFY PODAŻY / POPYTU I FVG (czerwone / zielone prostokąty)
+  // NAKŁADKA 321 CRYPTO (2:28 / 3:03 / 6:15): AUTO STREFY PODAŻY / POPYTU I FVG (etykieta po lewej krawędzi strefy, nigdy w prognozie!)
   if (cfg.showSupplyDemand && detail.chartTools321?.supplyDemandZones?.length) {
     detail.chartTools321.supplyDemandZones.forEach((z) => {
       if (z.top < minP || z.bottom > maxP) return;
@@ -1046,10 +1084,20 @@ export function drawPriceProfile3DChart(
       ctx.strokeStyle = isSup ? 'rgba(248, 113, 113, 0.42)' : 'rgba(52, 211, 153, 0.48)';
       ctx.lineWidth = 0.9;
       ctx.strokeRect(zx, zy1, pad.left + pw - zx, zh);
-      ctx.fillStyle = isSup ? '#FCA5A5' : '#A7F3D0';
-      ctx.font = '600 9px "Plus Jakarta Sans", sans-serif';
-      ctx.textAlign = 'right';
-      ctx.fillText(z.kind, pad.left + pw - 6, zy1 + Math.min(11, zh - 2));
+
+      ctx.font = '700 9px "Plus Jakarta Sans", sans-serif';
+      const ztw = ctx.measureText(z.kind).width + 8;
+      const zLx = Math.min(splitX - ztw - 6, zx + 6);
+      const zPos = placeChartLabel(zLx, zy1 + 2, ztw, 13, isSup, true);
+      if (zPos) {
+        ctx.fillStyle = isSup ? 'rgba(69, 10, 10, 0.82)' : 'rgba(6, 78, 59, 0.82)';
+        ctx.beginPath();
+        ctx.roundRect(zPos.x, zPos.y, ztw, 13, 3);
+        ctx.fill();
+        ctx.fillStyle = isSup ? '#FCA5A5' : '#A7F3D0';
+        ctx.textAlign = 'left';
+        ctx.fillText(z.kind, zPos.x + 4, zPos.y + 9.5);
+      }
     });
   }
 
@@ -1106,7 +1154,7 @@ export function drawPriceProfile3DChart(
       }
     }
 
-    const usedLabelYs = [];
+    // Najpierw rysujemy wszystkie linie poziome Fib
     ratios.forEach((lv) => {
       if (lv.price < minP || lv.price > maxP) return;
       const ly = yOf(lv.price);
@@ -1116,20 +1164,34 @@ export function drawPriceProfile3DChart(
       ctx.moveTo(xC, ly);
       ctx.lineTo(pad.left + pw, ly);
       ctx.stroke();
+    });
 
+    // Etykiety poziomów Fib wg priorytetu (1.272, 1.0, 0.618, 1.618, 0, 1.414, 0.66) — bez żadnego nakładania!
+    const priorityOrder = [1.272, 1.0, 0.618, 1.618, 0, 1.414, 0.66];
+    const sortedForLabels = ratios
+      .filter((lv) => lv.price >= minP && lv.price <= maxP)
+      .sort((a, b) => {
+        const ia = priorityOrder.indexOf(a.ratio);
+        const ib = priorityOrder.indexOf(b.ratio);
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+      });
+
+    sortedForLabels.forEach((lv) => {
+      const ly = yOf(lv.price);
       const labelTxt = `${lv.ratio} (${fmtPrice(lv.price)})`;
-      ctx.font = '700 9.5px "JetBrains Mono", monospace';
-      const tw = ctx.measureText(labelTxt).width;
-      const collides = usedLabelYs.some((py) => Math.abs(py - ly) < 11);
-      const baseLx = Math.min(pad.left + pw - tw - 6, xC + 4);
-      const lx = collides ? Math.min(pad.left + pw - tw - 6, baseLx + 112) : baseLx;
-      usedLabelYs.push(ly);
+      ctx.font = '700 9.2px "JetBrains Mono", monospace';
+      const tw = ctx.measureText(labelTxt).width + 6;
+      const lx = Math.max(splitX + 4, Math.min(pad.left + pw - tw - 4, xC + 4));
+      if (collidesBox(lx, ly - 11.5, tw, 11.5, 2)) return;
+      chartLabelBoxes.push({ x: lx, y: ly - 11.5, w: tw, h: 11.5 });
 
-      ctx.fillStyle = 'rgba(4, 8, 16, 0.72)';
-      ctx.fillRect(lx - 2, ly - 11.5, tw + 4, 10.5);
+      ctx.fillStyle = 'rgba(4, 8, 16, 0.84)';
+      ctx.beginPath();
+      ctx.roundRect(lx, ly - 11.5, tw, 11.5, 3);
+      ctx.fill();
       ctx.fillStyle = lv.color;
       ctx.textAlign = 'left';
-      ctx.fillText(labelTxt, lx, ly - 3);
+      ctx.fillText(labelTxt, lx + 3, ly - 2.8);
     });
   };
   if (cfg.showAutoTrendFib && detail.chartTools321?.autoTrendFib) {
@@ -1248,25 +1310,26 @@ export function drawPriceProfile3DChart(
     ctx.restore();
   }
 
-  // Wyróżnienie ekstremum MAX i MIN okresu etykietami 3D
+  // Wyróżnienie ekstremum MAX i MIN okresu etykietami 3D (odkolizyjnie)
   const drawExtremeBadge = (idx, price, label, isHigh) => {
     const bx = xOf(idx);
     const by = yOf(price);
     const text = `${label}: ${fmtPrice(price)}`;
     ctx.font = '700 10px "JetBrains Mono", monospace';
     const tw = ctx.measureText(text).width + 12;
-    const rx = Math.max(pad.left + 4, Math.min(pad.left + pw - tw - 4, bx - tw / 2));
-    const ry = isHigh ? Math.max(pad.top + 2, by - 22) : Math.min(pad.top + ph - 18, by + 8);
+    const rawRx = Math.max(pad.left + 4, Math.min(splitX - tw - 6, bx - tw / 2));
+    const rawRy = isHigh ? by - 22 : by + 8;
+    const pos = placeChartLabel(rawRx, rawRy, tw, 16, isHigh, false);
     ctx.fillStyle = isHigh ? 'rgba(6, 78, 59, 0.92)' : 'rgba(127, 29, 29, 0.92)';
     ctx.strokeStyle = isHigh ? PALETTE.up : PALETTE.down;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.roundRect(rx, ry, tw, 16, 5);
+    ctx.roundRect(pos.x, pos.y, tw, 16, 5);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#FFFFFF';
     ctx.textAlign = 'left';
-    ctx.fillText(text, rx + 6, ry + 11.5);
+    ctx.fillText(text, pos.x + 6, pos.y + 11.5);
   };
   drawExtremeBadge(maxIdx, candles[maxIdx].h, isDaily ? 'MAX okresu' : 'MAX', true);
   drawExtremeBadge(minIdx, candles[minIdx].l, isDaily ? 'MIN okresu' : 'MIN', false);
@@ -1294,25 +1357,24 @@ export function drawPriceProfile3DChart(
     const lastE21 = ema21[ema21.length - 1];
     if (Number.isFinite(lastE21)) {
       const ex = Math.min(pad.left + pw - 56, xOf(ema21.length - 1) + 6);
-      const ey = Math.max(pad.top + 12, Math.min(pad.top + ph - 10, yOf(lastE21)));
+      const ePos = placeChartLabel(ex, yOf(lastE21) - 8, 52, 15, true, false);
       ctx.fillStyle = 'rgba(4, 8, 16, 0.92)';
       ctx.strokeStyle = PALETTE.amber;
       ctx.lineWidth = 0.9;
       ctx.beginPath();
-      ctx.roundRect(ex, ey - 8, 52, 15, 4);
+      ctx.roundRect(ePos.x, ePos.y, 52, 15, 4);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = PALETTE.amberBright;
       ctx.font = '700 9.5px "JetBrains Mono", monospace';
       ctx.textAlign = 'left';
-      ctx.fillText('EMA 21', ex + 6, ey + 2.5);
+      ctx.fillText('EMA 21', ePos.x + 6, ePos.y + 10.5);
     }
   }
 
   // ZAZNACZENIE WSZYSTKICH WYKRYTYCH DYWERGENCJI (RSI & MACD) BEZPOŚREDNIO NA WYKRESIE CENY 3D
   const divs = detail.divergences || [];
   if (divs.length > 0) {
-    const usedBoxes = [];
     divs.forEach((d) => {
       if (d.idx1 >= candles.length || d.idx2 >= candles.length) return;
       const x1 = xOf(d.idx1);
@@ -1353,31 +1415,20 @@ export function drawPriceProfile3DChart(
       ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
       const tw = ctx.measureText(lbl).width + 10;
       const th = 15;
-      let lx = Math.max(pad.left + 4, Math.min(splitX - tw - 4, (x1 + x2) / 2 - tw / 2));
-      let ly = isBull
-        ? Math.min(pad.top + ph - th - 4, Math.max(y1, y2) + 8)
-        : Math.max(pad.top + 4, Math.min(y1, y2) - th - 8);
-      for (let tries = 0; tries < 6; tries++) {
-        const hit = usedBoxes.some(
-          (b) => !(lx + tw + 4 < b.x || lx - 4 > b.x + b.w || ly + th + 3 < b.y || ly - 3 > b.y + b.h)
-        );
-        if (!hit) break;
-        ly = isBull
-          ? Math.max(pad.top + 4, ly - 18)
-          : Math.min(pad.top + ph - th - 4, ly + 18);
-      }
-      usedBoxes.push({ x: lx, y: ly, w: tw, h: th });
+      const rawLx = Math.max(pad.left + 4, Math.min(splitX - tw - 4, (x1 + x2) / 2 - tw / 2));
+      const rawLy = isBull ? Math.max(y1, y2) + 8 : Math.min(y1, y2) - th - 8;
+      const pos = placeChartLabel(rawLx, rawLy, tw, th, !isBull, false);
 
       ctx.fillStyle = isBull ? 'rgba(6, 78, 59, 0.94)' : 'rgba(127, 29, 29, 0.94)';
       ctx.strokeStyle = col;
       ctx.lineWidth = 0.95;
       ctx.beginPath();
-      ctx.roundRect(lx, ly, tw, th, 4);
+      ctx.roundRect(pos.x, pos.y, tw, th, 4);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#FFFFFF';
       ctx.textAlign = 'left';
-      ctx.fillText(lbl, lx + 5, ly + 10.8);
+      ctx.fillText(lbl, pos.x + 5, pos.y + 10.8);
     });
   }
 
@@ -1461,18 +1512,21 @@ export function drawPriceProfile3DChart(
     ew.forEach((p) => {
       const px = xOf(p.idx);
       const py = yOf(p.price);
-      const ly = p.type === 'high' ? Math.max(pad.top + 14, py - 14) : Math.min(pad.top + ph - 6, py + 16);
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+      const rawY = p.type === 'high' ? py - 24 : py + 8;
+      const ePos = placeChartLabel(px - 9, rawY, 18, 18, p.type === 'high', false);
+      const cx = ePos.x + 9;
+      const cy = ePos.y + 9;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
       ctx.strokeStyle = '#E2E8F0';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(px, ly - 3, 9, 0, Math.PI * 2);
+      ctx.arc(cx, cy, 8.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 10.5px "JetBrains Mono", monospace';
+      ctx.font = '800 10px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(p.label, px, ly + 0.5);
+      ctx.fillText(p.label, cx, cy + 3.5);
     });
   }
 
