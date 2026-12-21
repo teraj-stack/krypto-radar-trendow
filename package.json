@@ -1,0 +1,21 @@
+{
+  "name": "krypto-radar-trendow",
+  "version": "2.0.0",
+  "private": true,
+  "description": "KryptoRadar PL (Next.js / Vercel) — analiza 3D Top 100 kryptowalut, danych historycznych, wiadomości i 5 legalnych giełd MiCA.",
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 3456",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1 -p 3456",
+    "ai-worker": "node scripts/autonomous-ai-worker.mjs",
+    "ai-worker:once": "node scripts/autonomous-ai-worker.mjs --once"
+  },
+  "dependencies": {
+    "next": "^15.3.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

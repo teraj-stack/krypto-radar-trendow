@@ -1,0 +1,3357 @@
+'use client';
+
+import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import ParallaxStage from './ParallaxStage';
+import {
+  drawOpportunityScatter3D,
+  drawMarketCap3DChart,
+  drawQuickForecast3D,
+  drawPriceProfile3DChart,
+  drawRadar3D,
+  drawDonut3D,
+  drawExchanges3DPillars,
+  drawRsi3D,
+  drawMacd3D,
+  drawMovingAverages3D,
+  drawHistoricalWaves3D,
+  drawAccuracyTrend3D,
+  QUICK_PAD,
+  DETAIL_PAD,
+  makeSparklinePoints,
+  fmtPrice,
+  fmtUsdCompact
+} from './charts3d';
+
+const EXCHANGE_LABELS = {
+  okx: 'OKX',
+  bybit: 'Bybit',
+  coinbase: 'Coinbase',
+  kraken: 'Kraken',
+  bitstamp: 'Bitstamp'
+};
+
+const ALERTS_STORAGE_KEY = 'kryptoradar_alerts_v1';
+const WEBHOOK_STORAGE_KEY = 'kryptoradar_webhook_v1';
+
+function fmtPct(v) {
+  if (v == null || !Number.isFinite(v)) return '—';
+  return `${v >= 0 ? '+' : ''}${v.toFixed(2).replace('.', ',')}%`;
+}
+
+function timeAgoPl(iso) {
+  const diffMin = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (diffMin < 60) return `${diffMin} min temu`;
+  const h = Math.round(diffMin / 60);
+  if (h < 24) return `${h} godz. temu`;
+  return `${Math.round(h / 24)} dni temu`;
+}
+
+function statusClass(status) {
+  if (status === 'up') return 'text-up';
+  if (status === 'down') return 'text-down';
+  if (status === 'warn') return 'text-amber';
+  return 'text-accent';
+}
+
+export default function KryptoRadarApp() {
+  const [overview, setOverview] = useState(null);
+  const [statusText, setStatusText] = useState('Ładowanie danych na żywo…');
+  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [activeTab, setActiveTab] = useState('radar');
+  const [selectedCoinId, setSelectedCoinId] = useState(null);
+
+  // Filtry Radaru i Top 100
+  const [onlyMica, setOnlyMica] = useState(true);
+  const [exchangeFilter, setExchangeFilter] = useState('all');
+  const [mcapShowAll, setMcapShowAll] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState('radar');
+  const [hideStables, setHideStables] = useState(true);
+
+  // Profil cenowy 3D (domyślnie: wykres dzienny 1d / 30d + liniowy 3D z przełącznikiem na słupkowy 3D i 90d/180d/godzinowy)
+  const [detail, setDetail] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [interval, setIntervalMode] = useState('1d');
+  const [rangeDays, setRangeDays] = useState(30);
+  const [chartStyle, setChartStyle] = useState('line');
+
+  // Migawki i Backtest
+  const [snapshotsData, setSnapshotsData] = useState(null);
+  const [savingSnap, setSavingSnap] = useState(false);
+
+  // System alertów wybicia
+  const [alerts, setAlerts] = useState([]);
+  const [alertLogs, setAlertLogs] = useState([]);
+  const [alertCoinId, setAlertCoinId] = useState('__top8__');
+  const [alertCondition, setAlertCondition] = useState('breakout_resistance');
+  const [alertThreshold, setAlertThreshold] = useState('75');
+  const [webhookUrl, setWebhookUrl] = useState('');
+  const [browserNotifPerm, setBrowserNotifPerm] = useState('default');
+  const [activeToast, setActiveToast] = useState(null);
+  const [alertFeedback, setAlertFeedback] = useState('');
+
+  // Historia nawigacji dla przycisku „← Wróć” na wszystkich ekranach
+  const [navHistory, setNavHistory] = useState([]);
+
+  // Zsynchronizowany pionowy celownik osi X (Profil cenowy + RSI + MACD + Średnie kroczące)
+  const [detailHoverIdx, setDetailHoverIdx] = useState(null);
+  const [quickHoverIdx, setQuickHoverIdx] = useState(null);
+
+  // Rozciąganie wykresów RSI, MACD i Średnich kroczących (aby linie nigdy się nie zlewały)
+  const [indicatorScale, setIndicatorScale] = useState('normal'); // 'normal' | 'tall' | 'max'
+  const [expandedInd, setExpandedInd] = useState({ rsi: false, macd: false, ma: false });
+
+  // Autonomiczny lokalny model AI, samouczenie i dzienne raporty e-mail (próg 80%, 3 dni z rzędu)
+  const [aiStatus, setAiStatus] = useState(null);
+  const [userEmailInput, setUserEmailInput] = useState('');
+  const [selectedAiModel, setSelectedAiModel] = useState('llama3.1:8b');
+  const [aiProvider, setAiProvider] = useState('ollama');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiFeedback, setAiFeedback] = useState('');
+  const [showModelsList, setShowModelsList] = useState(false);
+  const [showEmailPreview, setShowEmailPreview] = useState(false);
+
+  // Chmurka informacyjna po 1 sekundzie najechania na projekt w Top 8 kandydatów
+  const [hoverCard, setHoverCard] = useState(null);
+  const [hoverCardPos, setHoverCardPos] = useState({ x: 0, y: 0 });
+  const [hoverCardLoading, setHoverCardLoading] = useState(false);
+  const hoverTimerRef = useRef(null);
+  const hoverHideTimerRef = useRef(null);
+  const hoverCardCacheRef = useRef(new Map());
+
+  // Pełny ekran Mapy Okazji 3D Top 100 (zoom, strefa, wyszukiwanie bez nakładania)
+  const [scatterFullscreen, setScatterFullscreen] = useState(false);
+  const [scatterZoom, setScatterZoom] = useState(1);
+  const [scatterFocusZone, setScatterFocusZone] = useState('all');
+  const [scatterHighlight, setScatterHighlight] = useState('');
+
+  // Modal połączenia Read-Only API
+  const [modalExchange, setModalExchange] = useState(null);
+  const [apiKeyInput, setApiKeyInput] = useState('');
+  const [apiSecretInput, setApiSecretInput] = useState('');
+  const [passphraseInput, setPassphraseInput] = useState('');
+  const [connectError, setConnectError] = useState('');
+  const [connectBusy, setConnectBusy] = useState(false);
+
+  // Referencje do płócien 3D Canvas
+  const accuracyCanvasRef = useRef(null);
+  const scatterRef = useRef(null);
+  const scatterTipRef = useRef(null);
+  const fullScatterRef = useRef(null);
+  const fullScatterTipRef = useRef(null);
+  const mcapCanvasRef = useRef(null);
+  const quickCanvasRef = useRef(null);
+  const quickRsiRef = useRef(null);
+  const quickMacdRef = useRef(null);
+  const quickMaRef = useRef(null);
+  const newsDonutRef = useRef(null);
+
+  const detailPriceRef = useRef(null);
+  const detailTipRef = useRef(null);
+  const detailRsiRef = useRef(null);
+  const detailMacdRef = useRef(null);
+  const detailMaRef = useRef(null);
+  const detailWavesRef = useRef(null);
+  const detailRadarRef = useRef(null);
+
+  const exchangesCanvasRef = useRef(null);
+  const portfolioDonutRef = useRef(null);
+
+  // Wczytaj zapisane alerty i uprawnienia powiadomień przeglądarki
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(ALERTS_STORAGE_KEY) || '[]');
+      if (Array.isArray(saved) && saved.length > 0) {
+        setAlerts(saved);
+      } else {
+        // Domyślne przykładowe reguły gotowe do obserwacji wybicia
+        setAlerts([
+          {
+            id: 'default-triple-confirm',
+            coinId: '__top8__',
+            coinLabel: 'Dowolny z Top 8',
+            condition: 'triple_confirm',
+            threshold: 72,
+            active: true,
+            triggered: false
+          },
+          {
+            id: 'default-btc-breakout',
+            coinId: 'bitcoin',
+            coinLabel: 'Bitcoin (BTC)',
+            condition: 'breakout_resistance',
+            threshold: 0,
+            active: true,
+            triggered: false
+          }
+        ]);
+      }
+      const savedWh = localStorage.getItem(WEBHOOK_STORAGE_KEY) || '';
+      setWebhookUrl(savedWh);
+    } catch {
+      // ignore storage issues
+    }
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      setBrowserNotifPerm(window.Notification.permission);
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      if (alerts.length) localStorage.setItem(ALERTS_STORAGE_KEY, JSON.stringify(alerts));
+    } catch {
+      // ignore
+    }
+  }, [alerts]);
+
+  const showToast = useCallback((title, msg) => {
+    setActiveToast({ title, msg });
+    window.setTimeout(() => setActiveToast(null), 6500);
+  }, []);
+
+  // Ewaluacja reguł alertów wybicia na świeżych danych rynkowych
+  const evaluateBreakoutAlerts = useCallback(
+    (data, currentRules) => {
+      if (!data?.coins?.length || !currentRules?.length) return;
+      const top8Ids = new Set((data.topOpportunities || []).slice(0, 8).map((c) => c.id));
+      const newTriggers = [];
+
+      const updated = currentRules.map((rule) => {
+        if (!rule.active) return rule;
+        let hitCoin = null;
+        let detailText = '';
+
+        const pool =
+          rule.coinId === '__top8__'
+            ? (data.topOpportunities || []).slice(0, 8)
+            : data.coins.filter((c) => c.id === rule.coinId);
+
+        for (const c of pool) {
+          if (rule.condition === 'breakout_resistance' && c.price >= c.technical.resistancePrice * 0.992) {
+            hitCoin = c;
+            detailText = `Cena ${fmtPrice(c.price)} atakuje/przebija opór ${fmtPrice(c.technical.resistancePrice)}`;
+            break;
+          }
+          if (rule.condition === 'price_above' && Number(rule.threshold) > 0 && c.price >= Number(rule.threshold)) {
+            hitCoin = c;
+            detailText = `Cena przekroczyła próg ${fmtPrice(Number(rule.threshold))} (teraz ${fmtPrice(c.price)})`;
+            break;
+          }
+          if (rule.condition === 'surge_24h' && c.change24h >= Number(rule.threshold || 5)) {
+            hitCoin = c;
+            detailText = `Dynamiczny skok 24h: ${fmtPct(c.change24h)} (próg +${rule.threshold}%)`;
+            break;
+          }
+          if (rule.condition === 'enter_top8' && top8Ids.has(c.id)) {
+            hitCoin = c;
+            detailText = `Projekt znajduje się w Top 8 kandydatów (${c.scores.composite} pkt, amplituda do +${c.prediction.expectedAmplitudeMax}%)`;
+            break;
+          }
+          if (
+            rule.condition === 'triple_confirm' &&
+            c.scores.composite >= Number(rule.threshold || 70) &&
+            c.technical.macdHist > 0 &&
+            c.technical.adx14 >= 20 &&
+            c.technical.plusDI > c.technical.minusDI
+          ) {
+            hitCoin = c;
+            detailText = `Potrójne potwierdzenie wzrostu: RSI ${c.technical.rsi14}, MACD+, ADX ${c.technical.adx14} (+DI > -DI), wynik ${c.scores.composite} pkt`;
+            break;
+          }
+        }
+
+        if (hitCoin && !rule.triggered) {
+          newTriggers.push({
+            id: `log-${Date.now()}-${rule.id}`,
+            time: new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }),
+            symbol: hitCoin.symbol,
+            name: hitCoin.name,
+            detail: detailText
+          });
+          return { ...rule, triggered: true, lastMatchText: detailText };
+        }
+        return { ...rule, triggered: Boolean(hitCoin), lastMatchText: hitCoin ? detailText : '' };
+      });
+
+      if (newTriggers.length > 0) {
+        setAlertLogs((prev) => [...newTriggers, ...prev].slice(0, 20));
+        const first = newTriggers[0];
+        showToast(`Alert wybicia: ${first.name} (${first.symbol})`, first.detail);
+        if (typeof window !== 'undefined' && 'Notification' in window && window.Notification.permission === 'granted') {
+          new window.Notification(`KryptoRadar PL — ${first.symbol}`, { body: first.detail });
+        }
+      }
+      return updated;
+    },
+    [showToast]
+  );
+
+  const loadAiStatus = useCallback(async () => {
+    try {
+      const res = await fetch('/api/ai-agent', { cache: 'no-store' });
+      const json = await res.json();
+      if (res.ok && json.ok) {
+        setAiStatus(json);
+        if (json.config?.userEmail) setUserEmailInput((prev) => prev || json.config.userEmail);
+        if (json.config?.selectedModel) setSelectedAiModel(json.config.selectedModel);
+        if (json.config?.preferredProvider) setAiProvider(json.config.preferredProvider);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const loadSnapshots = useCallback(async () => {
+    try {
+      const res = await fetch('/api/snapshots', { cache: 'no-store' });
+      const json = await res.json();
+      if (res.ok && json.ok) setSnapshotsData(json);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const loadOverview = useCallback(
+    async (force = false) => {
+      setStatusText(force ? 'Odświeżanie danych…' : 'Ładowanie rynku Top 100…');
+      try {
+        const res = await fetch(`/api/overview${force ? '?force=1' : ''}`, { cache: 'no-store' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Błąd pobierania danych');
+        setOverview(data);
+        setSelectedCoinId((prev) => prev || data.topOpportunities?.[0]?.id || data.coins?.[0]?.id || null);
+        const t = new Date(data.updatedAt).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+        setStatusText(`Dane na żywo · ${t}`);
+        setAlerts((prev) => evaluateBreakoutAlerts(data, prev) || prev);
+      } catch (err) {
+        setStatusText(`Błąd połączenia: ${err.message}`);
+      }
+    },
+    [evaluateBreakoutAlerts]
+  );
+
+  const loadCoinDetail = useCallback(async (coinId, nextInterval, nextDays) => {
+    if (!coinId) return;
+    setDetailLoading(true);
+    try {
+      const res = await fetch(
+        `/api/coin/${encodeURIComponent(coinId)}?interval=${encodeURIComponent(nextInterval)}&days=${encodeURIComponent(nextDays)}`,
+        { cache: 'no-store' }
+      );
+      const json = await res.json();
+      if (res.ok) setDetail(json);
+    } finally {
+      setDetailLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadOverview(false);
+    loadSnapshots();
+    loadAiStatus();
+  }, [loadOverview, loadSnapshots, loadAiStatus]);
+
+  useEffect(() => {
+    if (!autoRefresh) return undefined;
+    const id = window.setInterval(() => {
+      loadOverview(true);
+      if (activeTab === 'detail' && selectedCoinId) {
+        loadCoinDetail(selectedCoinId, interval, rangeDays);
+      }
+    }, 60000);
+    return () => window.clearInterval(id);
+  }, [autoRefresh, activeTab, selectedCoinId, interval, rangeDays, loadOverview, loadCoinDetail]);
+
+  const TAB_LABELS = {
+    radar: 'Radar okazji 3D',
+    detail: 'Profil cenowy 3D',
+    alerts: 'Backtest i Alerty',
+    exchanges: '5 legalnych giełd',
+    top100: 'Ranking Top 100'
+  };
+
+  const pushNavHistory = useCallback(() => {
+    setNavHistory((prev) => [
+      ...prev.slice(-19),
+      { tab: activeTab, coinId: selectedCoinId, interval, rangeDays }
+    ]);
+  }, [activeTab, selectedCoinId, interval, rangeDays]);
+
+  const clearHoverPopover = useCallback(() => {
+    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    if (hoverHideTimerRef.current) clearTimeout(hoverHideTimerRef.current);
+    setHoverCard(null);
+    setHoverCardLoading(false);
+  }, []);
+
+  const navigateTab = useCallback(
+    (nextTab) => {
+      if (nextTab === activeTab && !scatterFullscreen) return;
+      pushNavHistory();
+      setScatterFullscreen(false);
+      clearHoverPopover();
+      setActiveTab(nextTab);
+    },
+    [activeTab, scatterFullscreen, pushNavHistory, clearHoverPopover]
+  );
+
+  const handleGoBack = useCallback(() => {
+    clearHoverPopover();
+    if (scatterFullscreen) {
+      setScatterFullscreen(false);
+      return;
+    }
+    if (modalExchange) {
+      setModalExchange(null);
+      return;
+    }
+    if (navHistory.length > 0) {
+      const prevEntry = navHistory[navHistory.length - 1];
+      setNavHistory((h) => h.slice(0, -1));
+      setActiveTab(prevEntry.tab);
+      if (prevEntry.coinId) setSelectedCoinId(prevEntry.coinId);
+      if (prevEntry.interval) setIntervalMode(prevEntry.interval);
+      if (prevEntry.rangeDays) setRangeDays(prevEntry.rangeDays);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (activeTab !== 'radar') {
+      setActiveTab('radar');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [scatterFullscreen, modalExchange, navHistory, activeTab, clearHoverPopover]);
+
+  const openProjectProfile = useCallback(
+    (coinId) => {
+      pushNavHistory();
+      clearHoverPopover();
+      setScatterFullscreen(false);
+      setSelectedCoinId(coinId);
+      setDetailHoverIdx(null);
+      setActiveTab('detail');
+      loadCoinDetail(coinId, interval, rangeDays);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [interval, rangeDays, loadCoinDetail, pushNavHistory, clearHoverPopover]
+  );
+
+  // Obsługa chmurki informacyjnej po dokładnie 1 sekundzie (1000 ms) trzymania kursora na wierszu Top 8
+  const handleTop8MouseEnter = useCallback((coin, event) => {
+    if (hoverHideTimerRef.current) clearTimeout(hoverHideTimerRef.current);
+    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+
+    const rect = event.currentTarget.getBoundingClientRect();
+    const popW = 390;
+    const popH = 420;
+    const preferLeft = rect.left - popW - 14;
+    const x = preferLeft >= 14 ? preferLeft : Math.min(window.innerWidth - popW - 14, rect.right + 14);
+    const y = Math.max(72, Math.min(window.innerHeight - popH - 14, rect.top - 10));
+
+    hoverTimerRef.current = setTimeout(async () => {
+      setHoverCardPos({ x, y });
+      const cached = hoverCardCacheRef.current.get(coin.id);
+      if (cached) {
+        setHoverCard(cached);
+        setHoverCardLoading(false);
+        return;
+      }
+      setHoverCard({
+        id: coin.id,
+        name: coin.name,
+        symbol: coin.symbol,
+        rank: coin.rank,
+        image: coin.image,
+        summary: 'Pobieranie opisu, założeń i historii projektu…'
+      });
+      setHoverCardLoading(true);
+      try {
+        const res = await fetch(`/api/coin-card/${encodeURIComponent(coin.id)}`);
+        const json = await res.json();
+        if (res.ok && json.ok && json.card) {
+          hoverCardCacheRef.current.set(coin.id, json.card);
+          setHoverCard(json.card);
+        }
+      } finally {
+        setHoverCardLoading(false);
+      }
+    }, 1000);
+  }, []);
+
+  const handleTop8MouseLeave = useCallback(() => {
+    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    hoverHideTimerRef.current = setTimeout(() => {
+      setHoverCard(null);
+    }, 260);
+  }, []);
+
+  const keepHoverCardOpen = useCallback(() => {
+    if (hoverHideTimerRef.current) clearTimeout(hoverHideTimerRef.current);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+      if (hoverHideTimerRef.current) clearTimeout(hoverHideTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'detail' && selectedCoinId) {
+      loadCoinDetail(selectedCoinId, interval, rangeDays);
+    }
+    if (activeTab === 'alerts') {
+      loadSnapshots();
+    }
+  }, [activeTab, selectedCoinId, interval, rangeDays, loadCoinDetail, loadSnapshots]);
+
+  const filteredRadarCoins = useMemo(() => {
+    if (!overview?.coins) return [];
+    return overview.coins.filter((c) => {
+      if (c.isStableOrWrapped) return false;
+      if (onlyMica && c.exchanges.length === 0) return false;
+      if (exchangeFilter !== 'all' && !c.exchanges.includes(exchangeFilter)) return false;
+      return true;
+    });
+  }, [overview, onlyMica, exchangeFilter]);
+
+  const top8Candidates = useMemo(() => {
+    return filteredRadarCoins
+      .slice()
+      .sort(
+        (a, b) =>
+          b.scores.composite * 0.65 +
+          b.prediction.expectedAmplitudeMid * 2.2 -
+          (a.scores.composite * 0.65 + a.prediction.expectedAmplitudeMid * 2.2)
+      )
+      .slice(0, 8);
+  }, [filteredRadarCoins]);
+
+  const top8PositionMap = useMemo(() => {
+    const map = new Map();
+    top8Candidates.forEach((c, idx) => map.set(c.id, idx + 1));
+    return map;
+  }, [top8Candidates]);
+
+  const sortedByMarketCap = useMemo(() => {
+    if (!overview?.coins) return [];
+    return overview.coins.slice().sort((a, b) => (a.rank || 999) - (b.rank || 999));
+  }, [overview]);
+
+  const displayedMarketCapList = useMemo(() => {
+    if (mcapShowAll) return sortedByMarketCap;
+    const picked = new Map();
+    sortedByMarketCap.slice(0, 12).forEach((c) => picked.set(c.id, c));
+    top8Candidates.forEach((c) => picked.set(c.id, c));
+    return Array.from(picked.values()).sort((a, b) => (a.rank || 999) - (b.rank || 999));
+  }, [sortedByMarketCap, top8Candidates, mcapShowAll]);
+
+  const selectedCoin = useMemo(() => {
+    if (!overview?.coins?.length) return null;
+    return (
+      overview.coins.find((c) => c.id === selectedCoinId) ||
+      top8Candidates[0] ||
+      overview.coins[0]
+    );
+  }, [overview, selectedCoinId, top8Candidates]);
+
+  const filteredTop100 = useMemo(() => {
+    if (!overview?.coins) return [];
+    const q = searchQuery.trim().toLowerCase();
+    const list = overview.coins.filter((c) => {
+      if (hideStables && c.isStableOrWrapped) return false;
+      if (q && !c.name.toLowerCase().includes(q) && !c.symbol.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    const sorters = {
+      radar: (a, b) =>
+        b.scores.composite * 0.65 +
+        b.prediction.expectedAmplitudeMid * 2.2 -
+        (a.scores.composite * 0.65 + a.prediction.expectedAmplitudeMid * 2.2),
+      history: (a, b) =>
+        b.scores.history * 0.7 +
+        b.technical.maxUpwardSwing7dPct * 1.4 -
+        (a.scores.history * 0.7 + a.technical.maxUpwardSwing7dPct * 1.4),
+      altbtc: (a, b) => (b.altVsBtc7d || 0) - (a.altVsBtc7d || 0),
+      amplitude: (a, b) => b.prediction.expectedAmplitudeMax - a.prediction.expectedAmplitudeMax,
+      trend: (a, b) => b.scores.trend - a.scores.trend,
+      news: (a, b) => b.scores.news - a.scores.news,
+      change24h: (a, b) => b.change24h - a.change24h,
+      rank: (a, b) => a.rank - b.rank
+    };
+    return list.slice().sort(sorters[sortBy] || sorters.radar);
+  }, [overview, searchQuery, hideStables, sortBy]);
+
+  // Rysowanie wszystkich wykresów 3D i 3 wskaźników pod każdym wykresem
+  const redrawActiveCharts = useCallback(() => {
+    if (!overview) return;
+
+    if (activeTab === 'radar') {
+      if (overview.accuracyReport) {
+        drawAccuracyTrend3D(accuracyCanvasRef.current, overview.accuracyReport);
+      }
+      drawOpportunityScatter3D(
+        scatterRef.current,
+        scatterTipRef.current,
+        filteredRadarCoins,
+        selectedCoin?.id,
+        (coin) => openProjectProfile(coin.id),
+        {
+          fullscreen: false,
+          onExpand: (clickedCoin) => {
+            if (clickedCoin) setSelectedCoinId(clickedCoin.id);
+            setScatterFullscreen(true);
+          }
+        }
+      );
+      if (scatterFullscreen) {
+        drawOpportunityScatter3D(
+          fullScatterRef.current,
+          fullScatterTipRef.current,
+          filteredRadarCoins,
+          selectedCoin?.id,
+          (coin) => {
+            setScatterFullscreen(false);
+            openProjectProfile(coin.id);
+          },
+          {
+            fullscreen: true,
+            zoom: scatterZoom,
+            focusZone: scatterFocusZone,
+            highlightQuery: scatterHighlight
+          }
+        );
+      }
+      drawMarketCap3DChart(
+        mcapCanvasRef.current,
+        sortedByMarketCap.filter((c) => !c.isStableOrWrapped),
+        top8Candidates,
+        (coin) => openProjectProfile(coin.id)
+      );
+      if (selectedCoin) {
+        const histLen = selectedCoin.sparkline?.length || 42;
+        const quickTotalSlots = histLen + 10;
+        drawQuickForecast3D(quickCanvasRef.current, selectedCoin, quickHoverIdx, setQuickHoverIdx);
+        const mi = selectedCoin.technical?.miniIndicators;
+        if (mi) {
+          const sharedOpts = {
+            padLeft: QUICK_PAD.left,
+            padRight: QUICK_PAD.right,
+            totalSlots: quickTotalSlots,
+            hoverIdx: quickHoverIdx,
+            onHoverIdx: setQuickHoverIdx
+          };
+          drawRsi3D(quickRsiRef.current, mi.rsi, sharedOpts);
+          drawMacd3D(quickMacdRef.current, mi.macd, mi.signal, mi.histogram, sharedOpts);
+          drawMovingAverages3D(quickMaRef.current, mi.prices, mi.ema9, mi.ema21, mi.ema50, sharedOpts);
+        }
+      }
+      const sum = overview.marketPulse.newsSummary;
+      drawDonut3D(
+        newsDonutRef.current,
+        [
+          { label: 'Pozytywne', value: sum.positive, color: '#10B981' },
+          { label: 'Neutralne', value: sum.neutral, color: '#64748B' },
+          { label: 'Ostrzeżenia', value: sum.negative, color: '#EF4444' }
+        ],
+        `${sum.sentimentIndex}`,
+        'indeks newsów'
+      );
+    }
+
+    if (activeTab === 'detail' && detail) {
+      const candlesLen = detail.candles?.length || 0;
+      const forecastLen = Math.min(10, detail.forecast?.length || 0);
+      const totalSlots = candlesLen + forecastLen;
+      drawPriceProfile3DChart(
+        detailPriceRef.current,
+        null,
+        detailTipRef.current,
+        detail,
+        chartStyle,
+        detailHoverIdx,
+        setDetailHoverIdx
+      );
+      const ind = detail.indicators || {};
+      const sharedDetailOpts = {
+        padLeft: DETAIL_PAD.left,
+        padRight: DETAIL_PAD.right,
+        totalSlots,
+        hoverIdx: detailHoverIdx,
+        onHoverIdx: setDetailHoverIdx
+      };
+      drawRsi3D(detailRsiRef.current, ind.rsi, sharedDetailOpts);
+      drawMacd3D(detailMacdRef.current, ind.macd, ind.signal, ind.histogram, sharedDetailOpts);
+      drawMovingAverages3D(detailMaRef.current, ind.prices, ind.ema9, ind.ema21, ind.ema50, sharedDetailOpts);
+      drawHistoricalWaves3D(detailWavesRef.current, detail.historicalWaves);
+      drawRadar3D(detailRadarRef.current, detail.coin.scores);
+    }
+
+    if (activeTab === 'exchanges') {
+      drawExchanges3DPillars(exchangesCanvasRef.current, overview.exchanges || []);
+      const pf = overview.portfolio || { mode: 'disconnected', holdings: [] };
+      const palette = ['#3B82F6', '#10B981', '#8B5CF6', '#F59E0B', '#14B8A6', '#EF4444'];
+      drawDonut3D(
+        portfolioDonutRef.current,
+        pf.holdings.slice(0, 6).map((h, i) => ({
+          label: h.asset,
+          value: h.usdValue,
+          color: palette[i % palette.length]
+        })),
+        pf.holdings.length ? `${pf.holdings.length}` : '0',
+        pf.mode === 'live' ? 'aktywów (Live)' : pf.mode === 'demo' ? 'aktywów (Demo)' : 'brak konta'
+      );
+    }
+  }, [
+    overview,
+    activeTab,
+    filteredRadarCoins,
+    selectedCoin,
+    sortedByMarketCap,
+    top8Candidates,
+    detail,
+    chartStyle,
+    openProjectProfile,
+    scatterFullscreen,
+    scatterZoom,
+    scatterFocusZone,
+    scatterHighlight,
+    detailHoverIdx,
+    quickHoverIdx,
+    indicatorScale,
+    expandedInd
+  ]);
+
+  useEffect(() => {
+    if (!scatterFullscreen) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setScatterFullscreen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [scatterFullscreen]);
+
+  useEffect(() => {
+    const f1 = requestAnimationFrame(() => {
+      requestAnimationFrame(() => redrawActiveCharts());
+    });
+    let timer;
+    const onResize = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => redrawActiveCharts(), 100);
+    };
+    window.addEventListener('resize', onResize);
+    return () => {
+      cancelAnimationFrame(f1);
+      clearTimeout(timer);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [redrawActiveCharts]);
+
+  async function handleSaveAiConfig(e) {
+    e.preventDefault();
+    setAiBusy(true);
+    setAiFeedback('Zapisywanie ustawień użytkownika i modelu AI…');
+    try {
+      const res = await fetch('/api/ai-agent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'save_config',
+          userEmail: userEmailInput.trim(),
+          preferredProvider: aiProvider,
+          selectedModel: selectedAiModel,
+          autoDailyEmail: true
+        })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Błąd zapisu');
+      setAiStatus(json);
+      setAiFeedback(json.message || 'Zapisano konfigurację AI i e-mail.');
+    } catch (err) {
+      setAiFeedback(`Błąd: ${err.message}`);
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  async function handleRunAiLearningCycle() {
+    setAiBusy(true);
+    setAiFeedback('Autonomiczny model AI skanuje 5 giełd, katalog 100 serwisów i doucza wagi…');
+    try {
+      const res = await fetch('/api/ai-agent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'run_cycle',
+          sendEmail: Boolean(userEmailInput.trim())
+        })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Błąd cyklu AI');
+      setAiStatus(json);
+      setAiFeedback(json.message || 'Cykl douczania AI zakończony.');
+      if (json.cycleResult?.emailRecord) setShowEmailPreview(true);
+      await loadOverview(false);
+      await loadSnapshots();
+      showToast('Cykl autonomicznego AI ukończony', json.message || 'Zaktualizowano wagi i trafność.');
+    } catch (err) {
+      setAiFeedback(`Błąd cyklu AI: ${err.message}`);
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  async function handleSendDailyEmailNow() {
+    const mail = userEmailInput.trim();
+    if (!mail) {
+      setAiFeedback('Wpisz adres e-mail zalogowanego użytkownika, aby wysłać raport.');
+      return;
+    }
+    setAiBusy(true);
+    setAiFeedback('Sprawdzam bramkę 80% / 3 dni i przygotowuję raport e-mail…');
+    try {
+      const res = await fetch('/api/ai-agent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'send_report', userEmail: mail })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Błąd raportu e-mail');
+      setAiStatus(json);
+      setShowEmailPreview(true);
+      setAiFeedback(json.message || 'Wygenerowano raport e-mail.');
+      showToast('Raport e-mail AI', json.message || 'Raport gotowy w skrzynce.');
+    } catch (err) {
+      setAiFeedback(`Błąd: ${err.message}`);
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  const getIndWrapClass = (key, isCompact = false) => {
+    const base = isCompact ? 'ind-full-wrap compact' : 'ind-full-wrap';
+    if (expandedInd[key]) return `${base} max`;
+    if (indicatorScale === 'tall') return `${base} tall`;
+    if (indicatorScale === 'max') return `${base} max`;
+    return base;
+  };
+
+  async function handleSaveSnapshotNow() {
+    setSavingSnap(true);
+    try {
+      const res = await fetch('/api/snapshots', { method: 'POST' });
+      const json = await res.json();
+      if (res.ok && json.ok) {
+        setSnapshotsData(json);
+        showToast('Zapisano migawkę Top 8', 'Ceny referencyjne zostały zapisane do weryfikacji skuteczności w czasie.');
+      }
+    } finally {
+      setSavingSnap(false);
+    }
+  }
+
+  async function handleEnableBrowserNotifications() {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    const perm = await window.Notification.requestPermission();
+    setBrowserNotifPerm(perm);
+    if (perm === 'granted') {
+      new window.Notification('KryptoRadar PL', {
+        body: 'Powiadomienia o wybiciach z oporu zostały włączone.'
+      });
+    }
+  }
+
+  function handleAddAlertRule(e) {
+    e.preventDefault();
+    const coinObj = overview?.coins?.find((c) => c.id === alertCoinId);
+    const label = alertCoinId === '__top8__' ? 'Dowolny z Top 8' : `${coinObj?.name || alertCoinId} (${coinObj?.symbol || ''})`;
+    const newRule = {
+      id: `rule-${Date.now()}`,
+      coinId: alertCoinId,
+      coinLabel: label,
+      condition: alertCondition,
+      threshold: Number(alertThreshold) || 0,
+      active: true,
+      triggered: false
+    };
+    const nextList = [newRule, ...alerts];
+    const evaluated = overview ? evaluateBreakoutAlerts(overview, nextList) : nextList;
+    setAlerts(evaluated || nextList);
+    setAlertFeedback(`Dodano alert wybicia dla: ${label}`);
+  }
+
+  function handleQuickAlertForCoin(coin) {
+    const rule = {
+      id: `rule-${Date.now()}`,
+      coinId: coin.id,
+      coinLabel: `${coin.name} (${coin.symbol})`,
+      condition: 'breakout_resistance',
+      threshold: Number(coin.technical.resistancePrice.toPrecision(5)),
+      active: true,
+      triggered: false
+    };
+    setAlerts((prev) => [rule, ...prev]);
+    showToast(
+      `Dodano alert wybicia: ${coin.symbol}`,
+      `Powiadomię Cię, gdy ${coin.symbol} przebije opór ${fmtPrice(coin.technical.resistancePrice)}.`
+    );
+  }
+
+  async function handleSendTestAlert() {
+    setAlertFeedback('Wysyłanie testowego alertu wybicia…');
+    try {
+      localStorage.setItem(WEBHOOK_STORAGE_KEY, webhookUrl.trim());
+    } catch {
+      // ignore
+    }
+    const top = top8Candidates[0];
+    const msg = top
+      ? `Test wybicia: ${top.name} (${top.symbol}) — wynik ${top.scores.composite} pkt, amplituda +${top.prediction.expectedAmplitudeMin}% do +${top.prediction.expectedAmplitudeMax}%, RSI ${top.technical.rsi14}, ADX ${top.technical.adx14}.`
+      : 'Testowy sygnał wybicia z aplikacji KryptoRadar PL.';
+
+    showToast('Test alertu wybicia', msg);
+    try {
+      const res = await fetch('/api/alerts/notify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: 'KryptoRadar PL — Test alertu wybicia',
+          message: msg,
+          webhookUrl: webhookUrl.trim() || undefined
+        })
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Błąd wysyłki');
+      setAlertFeedback(
+        json.sentVia?.length
+          ? `Wysłano pomyślnie przez: ${json.sentVia.join(', ')}`
+          : json.info || 'Alert testowy wyświetlony w aplikacji.'
+      );
+    } catch (err) {
+      setAlertFeedback(`Błąd wysyłki zewnętrznej: ${err.message}`);
+    }
+  }
+
+  async function handleToggleDemo() {
+    const next = !overview?.portfolio?.demoEnabled;
+    await fetch('/api/exchanges/demo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: next })
+    });
+    await loadOverview(false);
+  }
+
+  async function handleDisconnect(exId) {
+    await fetch('/api/exchanges/disconnect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ exchangeId: exId })
+    });
+    await loadOverview(false);
+  }
+
+  async function handleConnectSubmit(e) {
+    e.preventDefault();
+    if (!modalExchange) return;
+    setConnectError('');
+    setConnectBusy(true);
+    try {
+      const res = await fetch('/api/exchanges/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          exchangeId: modalExchange.id,
+          apiKey: apiKeyInput,
+          apiSecret: apiSecretInput,
+          passphrase: passphraseInput
+        })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Nie udało się połączyć konta.');
+      setModalExchange(null);
+      await loadOverview(false);
+    } catch (err) {
+      setConnectError(err.message);
+    } finally {
+      setConnectBusy(false);
+    }
+  }
+
+  const leader = overview?.topOpportunities?.[0];
+  const onlineExchanges = (overview?.exchanges || []).filter((e) => e.online).length;
+  const connectedExchangesCount = (overview?.exchanges || []).filter((e) => e.connected).length;
+  const newsSum = overview?.marketPulse?.newsSummary;
+  const triggeredCount = alerts.filter((a) => a.triggered).length;
+
+  const periodStats = useMemo(() => {
+    if (!detail?.candles?.length) return null;
+    const highs = detail.candles.map((c) => c.h);
+    const lows = detail.candles.map((c) => c.l);
+    const avgSwing =
+      detail.candles.reduce((s, c) => s + (c.l > 0 ? ((c.h - c.l) / c.l) * 100 : 0), 0) /
+      detail.candles.length;
+    return {
+      maxPeriod: Math.max(...highs),
+      minPeriod: Math.min(...lows),
+      avgBarRangePct: avgSwing.toFixed(2),
+      barsCount: detail.candles.length
+    };
+  }, [detail]);
+
+  const conditionLabels = {
+    breakout_resistance: 'Przebicie lokalnego oporu (z rosnącą siłą)',
+    triple_confirm: 'Potrójne potwierdzenie (RSI + MACD+ + ADX wzrostowy)',
+    price_above: 'Cena powyżej wybranego poziomu (USD)',
+    surge_24h: 'Wzrost ceny 24h powyżej progu (%)',
+    enter_top8: 'Wejście projektu do Top 8 kandydatów'
+  };
+
+  return (
+    <>
+      <ParallaxStage />
+
+      <header className="topbar">
+        <div className="topbar-inner">
+          <div className="brand">
+            <button
+              type="button"
+              className="btn-back"
+              onClick={handleGoBack}
+              disabled={!scatterFullscreen && !modalExchange && navHistory.length === 0 && activeTab === 'radar'}
+              title="Wróć do poprzedniego widoku"
+            >
+              ← Wróć
+              {navHistory.length > 0 && (
+                <span className="text-muted" style={{ fontWeight: 500, fontSize: 11 }}>
+                  ({TAB_LABELS[navHistory[navHistory.length - 1].tab] || 'Poprzedni'})
+                </span>
+              )}
+            </button>
+            <div className="brand-mark" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                <circle cx="12" cy="12" r="9.5" stroke="#60A5FA" strokeWidth="1.6" opacity="0.55" />
+                <circle cx="12" cy="12" r="5" stroke="#34D399" strokeWidth="1.6" opacity="0.8" />
+                <path d="M12 12L18.5 6.5" stroke="#34D399" strokeWidth="2.4" strokeLinecap="round" />
+                <circle cx="18.5" cy="6.5" r="2.8" fill="#34D399" />
+              </svg>
+            </div>
+            <div>
+              <span className="brand-name">KryptoRadar PL</span>
+              <span className="brand-sub">Next.js 3D · RSI/MACD/EMA · Backtest 180d · 5 giełd MiCA</span>
+            </div>
+          </div>
+
+          <nav className="nav-tabs" role="tablist" aria-label="Widoki aplikacji">
+            {[
+              ['radar', 'Radar okazji 3D'],
+              ['detail', 'Profil cenowy 3D'],
+              ['alerts', triggeredCount ? `Backtest i Alerty (${triggeredCount})` : 'Backtest i Alerty'],
+              ['exchanges', '5 legalnych giełd'],
+              ['top100', 'Ranking Top 100']
+            ].map(([key, label]) => (
+              <button
+                key={key}
+                className={`nav-tab ${activeTab === key ? 'active' : ''}`}
+                role="tab"
+                aria-selected={activeTab === key}
+                onClick={() => navigateTab(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="topbar-actions">
+            <span className="status-pill">{statusText}</span>
+            <button
+              type="button"
+              className={`btn btn-sm ${autoRefresh ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setAutoRefresh((v) => !v)}
+              title="Włącz lub wyłącz automatyczne odświeżanie notowań co 60 sekund"
+            >
+              {autoRefresh ? '● Auto-odświeżanie: WŁ. (60s)' : '○ Auto-odświeżanie: WYŁ.'}
+            </button>
+            <button className="btn btn-secondary" onClick={() => loadOverview(true)}>
+              Odśwież dane
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="container">
+        {/* Pasek pulsu rynku */}
+        <section className="pulse-strip" aria-label="Kondycja rynku Top 100">
+          <div className="pulse-item glass-slab">
+            <span className="pulse-label">Projekty z silnym potencjałem w górę</span>
+            <strong className="pulse-value text-up">
+              {overview ? `${overview.marketPulse.strongSignalsCount} projektów` : '—'}
+            </strong>
+            <span className="pulse-hint">
+              {overview
+                ? `Przeanalizowano ${overview.totalProjectsAnalyzed} (${overview.tradableOnMicaCount} na 5 giełdach MiCA)`
+                : 'ze 100 największych projektów'}
+            </span>
+          </div>
+
+          <div className="pulse-item glass-slab">
+            <span className="pulse-label">Lider prognozowanej amplitudy</span>
+            <strong className="pulse-value text-accent">
+              {leader ? `${leader.name} (${leader.symbol})` : '—'}
+            </strong>
+            <span className="pulse-hint">
+              {leader
+                ? `+${leader.prediction.expectedAmplitudeMin}% do +${leader.prediction.expectedAmplitudeMax}% · poz. kap. #${leader.rank}`
+                : 'Obliczanie sygnału…'}
+            </span>
+          </div>
+
+          <div className="pulse-item glass-slab">
+            <span className="pulse-label">Sentyment wiadomości i momentum</span>
+            <strong className="pulse-value">
+              {newsSum ? `${newsSum.sentimentIndex}/100 pkt` : '—'}
+            </strong>
+            <span className="pulse-hint">
+              {overview
+                ? `Śr. RSI: ${overview.marketPulse.avgRsi} · MACD+: ${overview.marketPulse.macdBullishCount} · ADX↑: ${overview.marketPulse.adxBullishCount}`
+                : 'Analiza źródeł PL i globalnych'}
+            </span>
+          </div>
+
+          <div className="pulse-item glass-slab">
+            <span className="pulse-label">Legalne giełdy MiCA / Alerty</span>
+            <strong className="pulse-value">{overview ? `${onlineExchanges} / 5 online` : '—'}</strong>
+            <span className="pulse-hint">
+              {connectedExchangesCount > 0
+                ? `Połączono ${connectedExchangesCount} konta · ${alerts.length} alerty`
+                : `${alerts.length} aktywne reguły wybicia · Cron 6h`}
+            </span>
+          </div>
+        </section>
+
+        {/* ============================================================
+            WIDOK 1: TRAFNOŚĆ PROGNOZ 3D (PIERWSZE MIEJSCE!) + RADAR OKAZJI 3D
+            ============================================================ */}
+        {activeTab === 'radar' && (
+          <section>
+            {/* 1. PIERWSZY WIDOK NA PIERWSZEJ STRONIE: WYKRES 3D TRAFNOŚCI PROGNOZ (TREND TYGODNIOWY 7 DNI) + AUTONOMICZNY MODEL AI */}
+            <article className="panel glass-slab accuracy-hero-panel">
+              <div className="panel-head">
+                <div>
+                  <h1 style={{ margin: '0 0 4px', fontSize: 21, color: '#FFFFFF' }}>
+                    Trafność prognoz aplikacji (trend tygodniowy 7 dni) i Autonomiczny Model AI
+                  </h1>
+                  <p className="panel-sub">
+                    Bezwzględny próg akceptowalności: <strong>≥ 80%</strong>. Dopiero po <strong>3 kolejnych dniach ≥ 80%</strong> system odblokowuje wysyłkę raportów Top 8; poniżej 80% wysyła e-mail o potrzebie dalszego douczania.
+                  </p>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  {overview?.accuracyReport && (
+                    <span
+                      className={`badge ${
+                        overview.accuracyReport.top8EmailUnlocked ? 'badge-up' : 'badge-down'
+                      }`}
+                    >
+                      {overview.accuracyReport.top8EmailUnlocked
+                        ? `ODBLOKOWANO TOP 8 (${overview.accuracyReport.consecutiveDaysAtOrAbove80}/3 dni ≥ 80%)`
+                        : `DOUCZANIE WYMAGANE (${overview.accuracyReport.currentAccuracyPct}% · passa ${overview.accuracyReport.consecutiveDaysAtOrAbove80}/3)`}
+                    </span>
+                  )}
+                  <span className="badge badge-accent">
+                    Model: {aiStatus?.activeModelLabel || 'Sprawdzanie lokalnego Ollama…'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="accuracy-grid">
+                <div>
+                  <div className="chart-wrap chart-accuracy-wrap">
+                    <canvas ref={accuracyCanvasRef} />
+                  </div>
+
+                  {overview?.accuracyReport && (
+                    <>
+                      <div className="streak-pills">
+                        <span className="panel-sub" style={{ fontWeight: 700, color: '#E2E8F0' }}>
+                          Warunek 3 kolejnych dni ≥ 80%:
+                        </span>
+                        {[1, 2, 3].map((step) => {
+                          const hit = overview.accuracyReport.consecutiveDaysAtOrAbove80 >= step;
+                          return (
+                            <span key={step} className={`streak-day-dot ${hit ? 'hit' : ''}`}>
+                              {hit ? '✓' : '○'} Dzień {step}/3
+                            </span>
+                          );
+                        })}
+                        <span
+                          className={`badge ${
+                            overview.accuracyReport.weeklyTrendDirection === 'positive'
+                              ? 'badge-up'
+                              : overview.accuracyReport.weeklyTrendDirection === 'negative'
+                              ? 'badge-down'
+                              : 'badge-accent'
+                          }`}
+                        >
+                          {overview.accuracyReport.weeklyTrendLabel}
+                        </span>
+                        <span className="badge badge-neutral mono">
+                          Śr. 7 dni: {overview.accuracyReport.weeklyAvgAccuracyPct}%
+                        </span>
+                      </div>
+
+                      <div
+                        className={`gate-banner ${
+                          overview.accuracyReport.top8EmailUnlocked ? 'unlocked' : 'locked'
+                        }`}
+                      >
+                        <strong>{overview.accuracyReport.gateStatusLabel}.</strong>{' '}
+                        {overview.accuracyReport.top8EmailUnlocked
+                          ? 'Model osiągnął 3 kolejne dni trafności ≥ 80%. Raport e-mail zawiera dziś listę Top 8 wraz z horyzontami wzrostu (1d/7d/10d/14d) i regułami wyjścia EMA/MACD/RSI.'
+                          : 'Zgodnie z rygorystyczną zasadą (< 80% lub brak 3 kolejnych dni ≥ 80%) na maila zalogowanego użytkownika wysyłana jest jasna informacja, że model nie jest jeszcze wystarczająco dostrojony i potrzebuje więcej czasu na naukę.'}
+                      </div>
+                    </>
+                  )}
+
+                  {overview?.learning && (
+                    <div className="weights-chip-row">
+                      <span className="source-chip mono">
+                        Epoka samouczenia: <b>#{overview.learning.epoch}</b>
+                      </span>
+                      <span className="source-chip mono">
+                        Trend {(overview.learning.weights.trend * 100).toFixed(0)}%
+                      </span>
+                      <span className="source-chip mono">
+                        Historia {(overview.learning.weights.history * 100).toFixed(0)}%
+                      </span>
+                      <span className="source-chip mono">
+                        Wolumen {(overview.learning.weights.volume * 100).toFixed(0)}%
+                      </span>
+                      <span className="source-chip mono">
+                        RSI×{overview.learning.weights.rsiGain} · MACD×{overview.learning.weights.macdGain} · EMA×{overview.learning.weights.emaGain}
+                      </span>
+                      <span className="source-chip mono">
+                        Katalog wiadomości: Top {overview.newsCatalogSize || 100} serwisów
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Panel sterowania lokalnym modelem AI, logowaniem e-mail i codziennymi raportami */}
+                <div className="ai-agent-box">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <strong style={{ color: '#FFFFFF', fontSize: 14 }}>
+                      Autonomiczny Lokalny AI i Raporty E-mail
+                    </strong>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setShowModelsList((v) => !v)}
+                    >
+                      {showModelsList ? 'Ukryj katalog modeli' : 'Modele 2026 (dysk i chmura)'}
+                    </button>
+                  </div>
+
+                  <div className="panel-sub">
+                    Aktywnie wykryty silnik:{' '}
+                    <b className="text-up">
+                      {aiStatus?.runtime?.ollamaOnline
+                        ? `Ollama lokalnie (${aiStatus.runtime.installedModels.length} modeli na dysku · domyślny ${aiStatus.runtime.bestInstalledModel || 'llama3.1:8b'})`
+                        : 'Ollama offline (uruchom ollama serve lub podaj GEMINI_API_KEY)'}
+                    </b>
+                    . Worker samodzielnie odczytuje 5 giełd, skanuje katalog Top 100 serwisów i codziennie doucza wagi.
+                  </div>
+
+                  <form onSubmit={handleSaveAiConfig} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div className="ai-form-row">
+                      <label className="form-field">
+                        <span>E-mail zalogowanego użytkownika</span>
+                        <input
+                          type="email"
+                          value={userEmailInput}
+                          onChange={(e) => setUserEmailInput(e.target.value)}
+                          placeholder="np. jan@domena.pl"
+                        />
+                      </label>
+                      <label className="form-field">
+                        <span>Model AI (lokalny / Gemini Flash)</span>
+                        <select
+                          className="select-input"
+                          value={`${aiProvider}:${selectedAiModel}`}
+                          onChange={(e) => {
+                            const [prov, ...rest] = e.target.value.split(':');
+                            setAiProvider(prov);
+                            setSelectedAiModel(rest.join(':'));
+                          }}
+                        >
+                          {(aiStatus?.runtime?.installedModels || [{ name: 'llama3.1:8b', sizeGb: 4.9 }]).map((m) => (
+                            <option key={`ollama:${m.name}`} value={`ollama:${m.name}`}>
+                              Ollama (dysk): {m.name} {m.sizeGb ? `(${m.sizeGb} GB)` : ''}
+                            </option>
+                          ))}
+                          <option value={`gemini:${aiStatus?.runtime?.geminiModel || 'gemini-2.5-flash'}`}>
+                            Google Gemini API: {aiStatus?.runtime?.geminiModel || 'gemini-2.5-flash'}
+                            {aiStatus?.runtime?.geminiConfigured ? ' (klucz OK)' : ' (wymaga GEMINI_API_KEY)'}
+                          </option>
+                        </select>
+                      </label>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button type="submit" className="btn btn-secondary btn-sm" disabled={aiBusy}>
+                        Zapisz e-mail i model
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={aiBusy}
+                        onClick={handleRunAiLearningCycle}
+                      >
+                        {aiBusy ? 'Praca modelu AI…' : 'Uruchom cykl AI i douczanie'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={aiBusy}
+                        onClick={handleSendDailyEmailNow}
+                      >
+                        Wyślij raport e-mail teraz
+                      </button>
+                    </div>
+                  </form>
+
+                  {aiFeedback && (
+                    <div className="security-banner" style={{ marginBottom: 0, padding: '8px 10px' }}>
+                      {aiFeedback}
+                    </div>
+                  )}
+
+                  {aiStatus?.config?.lastBriefing && (
+                    <div className="ai-briefing-card">
+                      <div style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 700, marginBottom: 3 }}>
+                        Ostatni raport autonomicznego AI ({aiStatus.config.lastModelUsed || aiStatus.activeModelLabel}) ·{' '}
+                        {aiStatus.config.lastCycleAt ? timeAgoPl(aiStatus.config.lastCycleAt) : 'przed chwilą'}
+                      </div>
+                      {aiStatus.config.lastBriefing}
+                    </div>
+                  )}
+
+                  {aiStatus?.outbox?.length > 0 && (
+                    <div>
+                      <button
+                        type="button"
+                        className="ind-stretch-btn"
+                        onClick={() => setShowEmailPreview((v) => !v)}
+                      >
+                        {showEmailPreview
+                          ? 'Ukryj podgląd ostatniego maila'
+                          : `Pokaż wygenerowany e-mail (${aiStatus.outbox[0].unlocked ? 'Top 8' : 'Model wymaga douczania'})`}
+                      </button>
+                      {showEmailPreview && (
+                        <div className="email-preview-box mono" style={{ marginTop: 6 }}>
+                          <strong>Do:</strong> {aiStatus.outbox[0].to}
+                          {'\n'}
+                          <strong>Temat:</strong> {aiStatus.outbox[0].subject}
+                          {'\n'}
+                          <strong>Status:</strong> {aiStatus.outbox[0].transport}
+                          {'\n\n'}
+                          {aiStatus.outbox[0].text}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {showModelsList && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 195, overflowY: 'auto' }}>
+                      {(aiStatus?.recommendedModels || []).map((rm) => (
+                        <div key={rm.id} className="exit-cond-item">
+                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                            <strong className="mono" style={{ color: '#FFFFFF' }}>{rm.id}</strong>
+                            <span className="text-accent" style={{ fontSize: 11 }}>{rm.provider}</span>
+                          </div>
+                          <div className="panel-sub" style={{ fontSize: 11.2, marginTop: 2 }}>{rm.why}</div>
+                          <div className="mono text-amber" style={{ fontSize: 10.5, marginTop: 2 }}>{rm.installCmd}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </article>
+
+            <div className="section-header glass-header-strip">
+              <div>
+                <h2 style={{ margin: '0 0 6px', fontSize: 22, fontWeight: 800, color: '#FFFFFF' }}>
+                  Gdzie przewidujemy największy ruch ceny w górę
+                </h2>
+                <p className="section-desc">
+                  Pod każdym wykresem indywidualnym projektu prezentujemy 3 najsilniejsze udowodnione wskaźniki trendów wzrostowych:
+                  <strong> RSI (14)</strong>, <strong>MACD (12, 26, 9)</strong> oraz <strong>Średnie kroczące (EMA 9 / 21 / 50)</strong>.
+                  Kliknij Mapę okazji 3D, aby powiększyć ją na cały ekran.
+                </p>
+              </div>
+              <div className="filter-controls">
+                <label className="toggle-chip">
+                  <input
+                    type="checkbox"
+                    checked={onlyMica}
+                    onChange={(e) => setOnlyMica(e.target.checked)}
+                  />
+                  <span>Tylko dostępne na 5 giełdach MiCA</span>
+                </label>
+                <select
+                  className="select-input"
+                  value={exchangeFilter}
+                  onChange={(e) => setExchangeFilter(e.target.value)}
+                  aria-label="Filtruj według giełdy"
+                >
+                  <option value="all">Wszystkie 5 giełd</option>
+                  <option value="okx">OKX Europe</option>
+                  <option value="bybit">Bybit EU</option>
+                  <option value="coinbase">Coinbase Europe</option>
+                  <option value="kraken">Kraken Europe</option>
+                  <option value="bitstamp">Bitstamp</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid-two-wide">
+              <div className="radar-left-column">
+                <article className="panel glass-slab">
+                  <div className="panel-head">
+                    <div>
+                      <h2>Mapa okazji 3D Top 100 — Szansa vs Amplituda w górę</h2>
+                      <p className="panel-sub">
+                        Kliknij wykres lub przycisk „Pełny ekran”, aby powiększyć mapę na cały ekran bez nakładania etykiet.
+                      </p>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <div className="legend-inline">
+                        <span><i className="dot dot-up" />Silny potencjał</span>
+                        <span><i className="dot dot-accent" />Wybicie</span>
+                        <span><i className="dot dot-amber" />Neutralny</span>
+                        <span><i className="dot dot-down" />Ryzyko</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => setScatterFullscreen(true)}
+                      >
+                        ⤢ Pełny ekran
+                      </button>
+                    </div>
+                  </div>
+                  <div className="chart-wrap chart-scatter-wrap">
+                    <canvas ref={scatterRef} />
+                    <div ref={scatterTipRef} className="chart-tooltip hidden" />
+                  </div>
+                  {/* 3 najsilniejsze wskaźniki dla całego rynku Top 100 bezpośrednio pod wykresem */}
+                  {overview && (
+                    <div className="chart-indicators-footer" aria-label="3 najsilniejsze wskaźniki trendu rynku Top 100">
+                      <div className="cif-item">
+                        <span>1. RSI (14) — średnia rynku Top 100</span>
+                        <strong className="mono text-accent">
+                          {overview.marketPulse.avgRsi} pkt{' '}
+                          <small className="text-muted">
+                            ({overview.marketPulse.avgRsi < 42 ? 'strefa odbicia' : overview.marketPulse.avgRsi <= 65 ? 'zdrowe momentum' : 'wykupienie'})
+                          </small>
+                        </strong>
+                      </div>
+                      <div className="cif-item">
+                        <span>2. MACD (12, 26, 9) — impuls wzrostowy</span>
+                        <strong className="mono text-up">
+                          {overview.marketPulse.macdBullishCount} / {overview.marketPulse.tradableCount} projektów &gt; 0
+                        </strong>
+                      </div>
+                      <div className="cif-item">
+                        <span>3. ADX (14) +DI &gt; -DI — potwierdzony trend</span>
+                        <strong className="mono text-amber">
+                          {overview.marketPulse.adxBullishCount} projektów w trendzie ↑
+                        </strong>
+                      </div>
+                    </div>
+                  )}
+                </article>
+
+                {selectedCoin && (
+                  <article className="panel glass-slab">
+                    <div className="panel-head">
+                      <div>
+                        <h2>
+                          {selectedCoin.name} ({selectedCoin.symbol}) — podgląd prognozy 3D
+                        </h2>
+                        <p className="panel-sub">
+                          {selectedCoin.prediction.signalLabel} · Pozycja kapitalizacji #{selectedCoin.rank} · ALT/BTC 7d:{' '}
+                          <b className={selectedCoin.altVsBtc7d >= 0 ? 'text-up' : 'text-down'}>
+                            {fmtPct(selectedCoin.altVsBtc7d)}
+                          </b>
+                        </p>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <div className="legend-inline">
+                          <span><i className="line-swatch sw-ema21" />Średnia EMA 21 (21 cen)</span>
+                          <span><i className="area-swatch sw-forecast" />Prognoza 3D</span>
+                        </div>
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => handleQuickAlertForCoin(selectedCoin)}
+                        >
+                          + Alert wybicia
+                        </button>
+                        <button
+                          className="btn btn-primary btn-sm"
+                          onClick={() => openProjectProfile(selectedCoin.id)}
+                        >
+                          Pełny Profil 3D + Backtest
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="quick-metrics-row">
+                      <div className="qm-box">
+                        <span>Aktualna cena</span>
+                        <strong className="mono">{fmtPrice(selectedCoin.price)}</strong>
+                      </div>
+                      <div className="qm-box">
+                        <span>Szansa w górę</span>
+                        <strong className="mono text-up">{selectedCoin.prediction.upwardChance}%</strong>
+                      </div>
+                      <div className="qm-box">
+                        <span>Amplituda w górę</span>
+                        <strong className="mono text-accent">
+                          +{selectedCoin.prediction.expectedAmplitudeMin}% – +{selectedCoin.prediction.expectedAmplitudeMax}%
+                        </strong>
+                      </div>
+                      <div className="qm-box">
+                        <span>Historia 7d max fala</span>
+                        <strong className="mono text-amber">
+                          +{selectedCoin.technical.maxUpwardSwing7dPct}%
+                        </strong>
+                      </div>
+                    </div>
+
+                    <div className="chart-wrap chart-quick-wrap">
+                      <canvas ref={quickCanvasRef} />
+                    </div>
+
+                    {/* 3 NAJSILNIEJSZE WSKAŹNIKI JEDEN POD DRUGIM NA PEŁNĄ SZEROKOŚĆ WYKRESU Z OPCJĄ ROZCIĄGANIA */}
+                    {selectedCoin.technical?.indicatorSummary && (
+                      <>
+                        <div className="ind-toolbar">
+                          <span className="panel-sub" style={{ color: '#E2E8F0', fontWeight: 600 }}>
+                            Rozciągnięcie wykresów RSI · MACD · Średnie kroczące (pełna szerokość, brak zlewania linii):
+                          </span>
+                          <div className="segmented" role="group" aria-label="Wysokość wskaźników">
+                            {[
+                              ['normal', 'Standard'],
+                              ['tall', 'Rozciągnięte'],
+                              ['max', 'Maksymalne']
+                            ].map(([sc, lbl]) => (
+                              <button
+                                key={sc}
+                                type="button"
+                                className={`seg-btn ${indicatorScale === sc ? 'active' : ''}`}
+                                onClick={() => setIndicatorScale(sc)}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="indicators-stack">
+                          <div className="ind-strip">
+                            <div className="ind-strip-head">
+                              <span className="ind-strip-title">
+                                1. RSI (14) — Siła popytu
+                                <strong className={`mono ${statusClass(selectedCoin.technical.indicatorSummary.rsi.status)}`}>
+                                  {quickHoverIdx != null && selectedCoin.technical.miniIndicators?.rsi?.[quickHoverIdx] != null
+                                    ? selectedCoin.technical.miniIndicators.rsi[quickHoverIdx].toFixed(1)
+                                    : selectedCoin.technical.indicatorSummary.rsi.value}
+                                </strong>
+                              </span>
+                              <span className="ind-strip-meta">
+                                {selectedCoin.technical.indicatorSummary.rsi.text}
+                                <button
+                                  type="button"
+                                  className={`ind-stretch-btn ${expandedInd.rsi ? 'active' : ''}`}
+                                  onClick={() => setExpandedInd((p) => ({ ...p, rsi: !p.rsi }))}
+                                >
+                                  {expandedInd.rsi ? 'Zwiń' : '⇕ Rozciągnij'}
+                                </button>
+                              </span>
+                            </div>
+                            <div className={getIndWrapClass('rsi', true)}>
+                              <canvas ref={quickRsiRef} />
+                            </div>
+                          </div>
+
+                          <div className="ind-strip">
+                            <div className="ind-strip-head">
+                              <span className="ind-strip-title">
+                                2. MACD (12, 26, 9)
+                                <strong className={`mono ${statusClass(selectedCoin.technical.indicatorSummary.macd.status)}`}>
+                                  {selectedCoin.technical.indicatorSummary.macd.histogramPct >= 0 ? '+' : ''}
+                                  {selectedCoin.technical.indicatorSummary.macd.histogramPct}%
+                                </strong>
+                              </span>
+                              <span className="ind-strip-meta">
+                                {selectedCoin.technical.indicatorSummary.macd.text}
+                                <button
+                                  type="button"
+                                  className={`ind-stretch-btn ${expandedInd.macd ? 'active' : ''}`}
+                                  onClick={() => setExpandedInd((p) => ({ ...p, macd: !p.macd }))}
+                                >
+                                  {expandedInd.macd ? 'Zwiń' : '⇕ Rozciągnij'}
+                                </button>
+                              </span>
+                            </div>
+                            <div className={getIndWrapClass('macd', true)}>
+                              <canvas ref={quickMacdRef} />
+                            </div>
+                          </div>
+
+                          <div className="ind-strip">
+                            <div className="ind-strip-head">
+                              <span className="ind-strip-title">
+                                3. Średnie kroczące (EMA 9 / 21 / 50)
+                                <strong className={`mono ${statusClass(selectedCoin.technical.indicatorSummary.ma?.status)}`}>
+                                  {selectedCoin.technical.indicatorSummary.ma?.spreadPct >= 0 ? '+' : ''}
+                                  {selectedCoin.technical.indicatorSummary.ma?.spreadPct ?? 0}%
+                                </strong>
+                              </span>
+                              <span className="ind-strip-meta">
+                                {selectedCoin.technical.indicatorSummary.ma?.text} · ADX {selectedCoin.technical.adx14}
+                                <button
+                                  type="button"
+                                  className={`ind-stretch-btn ${expandedInd.ma ? 'active' : ''}`}
+                                  onClick={() => setExpandedInd((p) => ({ ...p, ma: !p.ma }))}
+                                >
+                                  {expandedInd.ma ? 'Zwiń' : '⇕ Rozciągnij'}
+                                </button>
+                              </span>
+                            </div>
+                            <div className={getIndWrapClass('ma', true)}>
+                              <canvas ref={quickMaRef} />
+                            </div>
+                          </div>
+                        </div>
+                      </>
+                    )}
+
+                    <ul className="reasons-list" style={{ marginTop: 14 }}>
+                      {selectedCoin.prediction.reasons.map((r, i) => (
+                        <li key={i}>{r}</li>
+                      ))}
+                    </ul>
+                  </article>
+                )}
+
+                <article className="panel glass-slab">
+                  <div className="panel-head">
+                    <div>
+                      <h2>Wiadomości rynkowe i pierścień 3D sentymentu</h2>
+                      <p className="panel-sub">
+                        Katalog Top {overview?.newsCatalogSize || 100} największych serwisów krypto i finansowych (PL i globalne) przypisany do Top 100
+                      </p>
+                    </div>
+                  </div>
+                  <div className="news-visual-top">
+                    <div className="donut-box">
+                      <canvas ref={newsDonutRef} />
+                    </div>
+                    <div className="news-summary-meta">
+                      <strong>{newsSum?.moodLabel || 'Analiza wiadomości…'}</strong>
+                      {newsSum && (
+                        <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+                          Przeanalizowano <b>{newsSum.total}</b> artykułów:{' '}
+                          <span className="text-up"><b>{newsSum.positive}</b> pozytywnych</span>,{' '}
+                          <b>{newsSum.neutral}</b> neutralnych,{' '}
+                          <span className="text-down"><b>{newsSum.negative}</b> ostrzeżeń</span>.
+                        </div>
+                      )}
+                      <div className="source-chip-row">
+                        {(overview?.newsSources || []).map((s) => (
+                          <span key={s.id} className="source-chip">
+                            {s.name} ({s.count})
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="news-feed-list">
+                    {(overview?.latestNews || []).slice(0, 10).map((a) => {
+                      const cls =
+                        a.sentiment === 'positive'
+                          ? 'badge-up'
+                          : a.sentiment === 'negative'
+                          ? 'badge-down'
+                          : 'badge-neutral';
+                      return (
+                        <a
+                          key={a.id}
+                          className="news-item"
+                          href={a.link}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          <div className="news-item-top">
+                            <span>{a.source} · {timeAgoPl(a.publishedAt)}</span>
+                            <span className={`badge ${cls}`}>{a.sentimentLabel}</span>
+                          </div>
+                          <div className="news-item-title">{a.title}</div>
+                          <div className="news-tags">
+                            {(a.matchedCoins || []).slice(0, 4).map((sym) => (
+                              <span key={sym} className="badge badge-accent">{sym}</span>
+                            ))}
+                          </div>
+                        </a>
+                      );
+                    })}
+                  </div>
+                </article>
+              </div>
+
+              <div className="radar-right-column">
+                <article className="panel glass-slab">
+                  <div className="panel-head">
+                    <div>
+                      <h2>Top 8 kandydatów — największy potencjał ruchu w górę</h2>
+                      <p className="panel-sub">Przytrzymaj kursor 1 s na projekcie, aby zobaczyć chmurkę z opisem, datą powstania i wiadomościami. Kliknij, aby otworzyć Profil 3D.</p>
+                    </div>
+                  </div>
+                  <div className="legend-inline legend-pillars">
+                    <span><i className="dot dot-up" />Trend</span>
+                    <span><i className="dot dot-accent" />Historia</span>
+                    <span><i className="dot dot-purple" />Wolumen</span>
+                    <span><i className="dot dot-amber" />Wiadomości</span>
+                  </div>
+                  <div className="top8-list">
+                    {top8Candidates.map((c, idx) => {
+                      const s = c.scores;
+                      return (
+                        <div
+                          key={c.id}
+                          className={`top8-row ${c.id === selectedCoin?.id ? 'selected' : ''}`}
+                          onClick={() => openProjectProfile(c.id)}
+                          onMouseEnter={(e) => handleTop8MouseEnter(c, e)}
+                          onMouseLeave={handleTop8MouseLeave}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => e.key === 'Enter' && openProjectProfile(c.id)}
+                        >
+                          <div className="top8-row-head">
+                            <div className="coin-ident">
+                              <span className="mono text-up" style={{ fontSize: 12, fontWeight: 700, width: 20 }}>
+                                {idx + 1}.
+                              </span>
+                              <img className="coin-logo" src={c.image} alt="" loading="lazy" />
+                              <span className="coin-title">{c.name}</span>
+                              <span className="coin-sym">{c.symbol}</span>
+                              <span className="badge badge-neutral mono">Kap. #{c.rank}</span>
+                            </div>
+                            <span className="amp-pill">
+                              +{c.prediction.expectedAmplitudeMin}% – +{c.prediction.expectedAmplitudeMax}%
+                            </span>
+                          </div>
+                          <div className="stacked-bar-track">
+                            <div className="sb-seg-trend" style={{ width: `${(s.trend * 0.28).toFixed(1)}%` }} />
+                            <div className="sb-seg-history" style={{ width: `${(s.history * 0.34).toFixed(1)}%` }} />
+                            <div className="sb-seg-volume" style={{ width: `${(s.volume * 0.19).toFixed(1)}%` }} />
+                            <div className="sb-seg-news" style={{ width: `${(s.news * 0.19).toFixed(1)}%` }} />
+                          </div>
+                          <div className="top8-row-foot">
+                            <span>
+                              Horyzont: <b className="text-accent">{c.prediction.estimatedHorizonLabel || '7 dni'}</b> ·{' '}
+                              <b className={c.exitSignal?.action === 'EXIT' ? 'text-down' : c.exitSignal?.action === 'WATCH' ? 'text-amber' : 'text-up'}>
+                                {c.exitSignal?.action === 'EXIT' ? 'Sygnał wyjścia' : c.exitSignal?.action === 'WATCH' ? 'Ostrożnie' : 'Trzymaj'}
+                              </b>
+                            </span>
+                            <span>
+                              Szansa: <b className="text-up">{c.prediction.upwardChance}%</b> · {s.composite} pkt
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </article>
+
+                {/* PROJEKTY Z NAJWIĘKSZĄ KAPITALIZACJĄ + POZYCJE TOP 8 */}
+                <article className="panel glass-slab">
+                  <div className="panel-head">
+                    <div>
+                      <h2>Projekty z największą kapitalizacją — pozycje Top 8</h2>
+                      <p className="panel-sub">
+                        Kolumny 3D największych kapitalizacji i zaznaczone miejsca wszystkich 8 kandydatów Top 8.
+                      </p>
+                    </div>
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setMcapShowAll((v) => !v)}
+                    >
+                      {mcapShowAll ? 'Pokaż skrót (Top 12 + Top 8)' : 'Pokaż pełne 100'}
+                    </button>
+                  </div>
+
+                  <div className="chart-wrap chart-mcap-wrap">
+                    <canvas ref={mcapCanvasRef} />
+                  </div>
+
+                  {/* 3 najsilniejsze wskaźniki liderów kapitalizacji (BTC, ETH, SOL) pod wykresem */}
+                  {overview && (
+                    <div className="chart-indicators-footer" style={{ marginBottom: 12 }}>
+                      {['btc', 'eth', 'sol'].map((sym) => {
+                        const found = overview.coins.find((x) => x.symbol.toLowerCase() === sym);
+                        if (!found) return null;
+                        return (
+                          <div key={sym} className="cif-item">
+                            <span>{found.symbol} (#{found.rank}) · RSI/MACD/ADX</span>
+                            <strong className="mono">
+                              {found.technical.rsi14} · {found.technical.macdHist >= 0 ? 'M+' : 'M−'} · {found.technical.adx14}
+                            </strong>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="mcap-positions-strip">
+                    {top8Candidates.map((c, idx) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        className="mcap-pin-chip"
+                        onClick={() => openProjectProfile(c.id)}
+                      >
+                        <strong className="mono text-amber">T8 #{idx + 1}</strong>
+                        <span>{c.symbol}</span>
+                        <span className="mono text-up">→ poz. #{c.rank}</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="mcap-list">
+                    {displayedMarketCapList.map((c) => {
+                      const top8Rank = top8PositionMap.get(c.id);
+                      return (
+                        <div
+                          key={c.id}
+                          className={`mcap-row ${top8Rank ? 'is-top8' : ''}`}
+                          onClick={() => openProjectProfile(c.id)}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => e.key === 'Enter' && openProjectProfile(c.id)}
+                        >
+                          <div className="coin-ident">
+                            <span className="mcap-rank-badge">#{c.rank}</span>
+                            <img className="coin-logo" src={c.image} alt="" loading="lazy" />
+                            <div>
+                              <div className="coin-title">
+                                {c.name} <span className="coin-sym">{c.symbol}</span>
+                              </div>
+                              <div className="panel-sub mono">
+                                Kap.: {fmtUsdCompact(c.marketCap)} · RSI {c.technical.rsi14} · ADX {c.technical.adx14}
+                              </div>
+                            </div>
+                          </div>
+                          <div>
+                            {top8Rank ? (
+                              <span className="badge badge-up">★ Kandydat #{top8Rank} z Top 8</span>
+                            ) : (
+                              <span className={`mono ${c.change24h >= 0 ? 'text-up' : 'text-down'}`} style={{ fontSize: 12 }}>
+                                {fmtPct(c.change24h)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </article>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* ============================================================
+            WIDOK 2: PROFIL CENOWY 3D + 3 WSKAŹNIKI + 90-180 DNI + BACKTEST + FALE 3D
+            ============================================================ */}
+        {activeTab === 'detail' && (
+          <section>
+            <div className="screen-back-row">
+              <button type="button" className="btn-back" onClick={handleGoBack}>
+                ← Wróć do poprzedniego widoku
+              </button>
+              <span className="panel-sub">
+                Najedź na dowolny dzień/godzinę na wykresie, aby odczytać pionowe pokrycie ceny z RSI, MACD i Średnimi kroczącymi
+              </span>
+            </div>
+            <div className="detail-toolbar glass-header-strip">
+              <div className="detail-coin-picker">
+                <label htmlFor="detailCoinSelect" className="field-label">
+                  Wybierz projekt z Top 100
+                </label>
+                <select
+                  id="detailCoinSelect"
+                  className="select-input select-wide"
+                  value={selectedCoinId || ''}
+                  onChange={(e) => setSelectedCoinId(e.target.value)}
+                >
+                  {(overview?.coins || []).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      #{c.rank} {c.name} ({c.symbol}) —{' '}
+                      {c.isStableOrWrapped
+                        ? 'stablecoin'
+                        : `potencjał ${c.scores.composite} pkt, +${c.prediction.expectedAmplitudeMax}%`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="detail-chart-controls">
+                <div className="segmented" role="group" aria-label="Horyzont i interwał">
+                  {[
+                    ['1d', 30, 'Dzienny 30d'],
+                    ['1d', 90, '90 dni'],
+                    ['1d', 180, '180 dni'],
+                    ['1h', 30, 'Godzinowy (1h)']
+                  ].map(([iv, d, label]) => {
+                    const isAct = interval === iv && (iv !== '1d' || rangeDays === d);
+                    return (
+                      <button
+                        key={label}
+                        className={`seg-btn ${isAct ? 'active' : ''}`}
+                        onClick={() => {
+                          setIntervalMode(iv);
+                          if (iv === '1d') setRangeDays(d);
+                        }}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="segmented" role="group" aria-label="Typ wykresu 3D">
+                  <button
+                    className={`seg-btn ${chartStyle === 'line' ? 'active' : ''}`}
+                    onClick={() => setChartStyle('line')}
+                  >
+                    Liniowy 3D
+                  </button>
+                  <button
+                    className={`seg-btn ${chartStyle === 'bars' ? 'active' : ''}`}
+                    onClick={() => setChartStyle('bars')}
+                  >
+                    Słupkowy 3D (MAX–MIN)
+                  </button>
+                </div>
+
+                {detail?.coin && (
+                  <button
+                    className="btn btn-primary btn-sm"
+                    onClick={() => handleQuickAlertForCoin(detail.coin)}
+                  >
+                    + Alert wybicia
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {detail?.coin && (
+              <>
+                <div className="detail-hero-card glass-slab">
+                  <div className="detail-hero-left">
+                    <img className="detail-hero-logo" src={detail.coin.image} alt="" />
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: 19, color: '#FFFFFF' }}>
+                          {detail.coin.name} ({detail.coin.symbol})
+                        </strong>
+                        <span className="badge badge-neutral mono">Kapitalizacja #{detail.coin.rank}</span>
+                        {top8PositionMap.has(detail.coin.id) && (
+                          <span className="badge badge-up">
+                            ★ Kandydat #{top8PositionMap.get(detail.coin.id)} z Top 8
+                          </span>
+                        )}
+                        {detail.relativeBtc && !detail.relativeBtc.isBtc && detail.relativeBtc.outperformance30dPct != null && (
+                          <span
+                            className={`badge ${
+                              detail.relativeBtc.outperformance30dPct >= 0 ? 'badge-up' : 'badge-amber'
+                            }`}
+                          >
+                            ALT/BTC 30d: {fmtPct(detail.relativeBtc.outperformance30dPct)}
+                          </span>
+                        )}
+                      </div>
+                      <div className="detail-hero-price mono">
+                        {fmtPrice(detail.coin.price)}{' '}
+                        <span
+                          className={detail.coin.change24h >= 0 ? 'text-up' : 'text-down'}
+                          style={{ fontSize: 14, fontWeight: 700 }}
+                        >
+                          {fmtPct(detail.coin.change24h)} (24h)
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="detail-hero-stats">
+                    {periodStats && (
+                      <>
+                        <div className="detail-stat-box">
+                          <span>MAX ({periodStats.barsCount} {interval === '1d' ? 'dni' : 'godz.'})</span>
+                          <strong className="mono text-up">{fmtPrice(periodStats.maxPeriod)}</strong>
+                        </div>
+                        <div className="detail-stat-box">
+                          <span>MIN okresu</span>
+                          <strong className="mono text-down">{fmtPrice(periodStats.minPeriod)}</strong>
+                        </div>
+                      </>
+                    )}
+                    <div className="detail-stat-box">
+                      <span>Skuteczność backtestu</span>
+                      <strong className="mono text-up">
+                        {detail.backtest?.winRate7dPct != null ? `${detail.backtest.winRate7dPct}%` : '—'}
+                      </strong>
+                    </div>
+                    <div className="detail-stat-box">
+                      <span>Prognoza w górę</span>
+                      <strong className="mono text-accent">
+                        +{detail.coin.prediction.expectedAmplitudeMin}% – +{detail.coin.prediction.expectedAmplitudeMax}%
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid-detail-main">
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 24, minWidth: 0 }}>
+                    <article className="panel glass-slab">
+                      <div className="panel-head">
+                        <div>
+                          <h2>
+                            Profil cenowy 3D — {detail.coin.name} ({interval === '1d' ? `${rangeDays} dni · 1 kolumna = 1 dzień` : 'interwał godzinowy 1h'})
+                          </h2>
+                          <p className="panel-sub">
+                            {detailLoading
+                              ? 'Aktualizowanie świec historycznych…'
+                              : `Źródło: ${detail.candleSource} · Zaznaczono MAX i MIN każdego okresu + korytarz prognozy w górę.`}
+                          </p>
+                        </div>
+                        <div className="legend-inline">
+                          <span><i className="dot dot-up" />MAX</span>
+                          <span><i className="dot dot-down" />MIN</span>
+                          <span><i className="line-swatch sw-ema21" />Średnia krocząca EMA 21 (21 ostatnich cen)</span>
+                          <span><i className="area-swatch sw-forecast" />Prognoza 3D</span>
+                        </div>
+                      </div>
+
+                      <div className="chart-wrap chart-detail-wrap">
+                        <canvas ref={detailPriceRef} />
+                        <div ref={detailTipRef} className="chart-tooltip hidden" />
+                      </div>
+
+                      {/* Pasek zsynchronizowanego odczytu pionowego (dla najechanego dnia/godziny) */}
+                      {detailHoverIdx != null && detail.candles?.[detailHoverIdx] && (
+                        <div className="sync-readout-bar mono">
+                          <span>
+                            <b>
+                              {new Date(detail.candles[detailHoverIdx].t).toLocaleString('pl-PL', {
+                                day: '2-digit',
+                                month: '2-digit',
+                                ...(interval === '1d' ? {} : { hour: '2-digit', minute: '2-digit' })
+                              })}
+                            </b>
+                          </span>
+                          <span>
+                            MAX <b className="text-up">{fmtPrice(detail.candles[detailHoverIdx].h)}</b> · MIN{' '}
+                            <b className="text-down">{fmtPrice(detail.candles[detailHoverIdx].l)}</b> · Zamkn.{' '}
+                            <b>{fmtPrice(detail.candles[detailHoverIdx].c)}</b>
+                          </span>
+                          <span>
+                            RSI:{' '}
+                            <b className="text-accent">
+                              {detail.indicators?.rsi?.[detailHoverIdx] != null
+                                ? detail.indicators.rsi[detailHoverIdx].toFixed(1)
+                                : '—'}
+                            </b>
+                          </span>
+                          <span>
+                            MACD hist:{' '}
+                            <b className={(detail.indicators?.histogram?.[detailHoverIdx] ?? 0) >= 0 ? 'text-up' : 'text-down'}>
+                              {detail.indicators?.histogram?.[detailHoverIdx] != null
+                                ? detail.indicators.histogram[detailHoverIdx].toFixed(4)
+                                : '—'}
+                            </b>
+                          </span>
+                          <span>
+                            EMA 9 / 21:{' '}
+                            <b className="text-up">{fmtPrice(detail.indicators?.ema9?.[detailHoverIdx])}</b> /{' '}
+                            <b className="text-accent">{fmtPrice(detail.indicators?.ema21?.[detailHoverIdx])}</b>
+                          </span>
+                        </div>
+                      )}
+
+                      {/* 3 NAJSILNIEJSZE WSKAŹNIKI UŁOŻONE JEDEN POD DRUGIM NA PEŁNĄ SZEROKOŚĆ PROFILU CENOWEGO Z ROZCIĄGANIEM */}
+                      {detail.indicators?.summary && (
+                        <>
+                          <div className="ind-toolbar">
+                            <span className="panel-sub" style={{ color: '#E2E8F0', fontWeight: 600 }}>
+                              Rozciągnięcie wskaźników RSI · MACD · Średnie kroczące (czytelne rozdzielenie linii):
+                            </span>
+                            <div className="segmented" role="group" aria-label="Wysokość wskaźników">
+                              {[
+                                ['normal', 'Standard (136px)'],
+                                ['tall', 'Rozciągnięte (210px)'],
+                                ['max', 'Maksymalne (290px)']
+                              ].map(([sc, lbl]) => (
+                                <button
+                                  key={sc}
+                                  type="button"
+                                  className={`seg-btn ${indicatorScale === sc ? 'active' : ''}`}
+                                  onClick={() => setIndicatorScale(sc)}
+                                >
+                                  {lbl}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="indicators-stack">
+                            <div className="ind-strip">
+                              <div className="ind-strip-head">
+                                <span className="ind-strip-title">
+                                  1. RSI (14) — Wskaźnik Siły Względnej
+                                  <strong className={`mono ${statusClass(detail.indicators.summary.rsi.status)}`}>
+                                    {detailHoverIdx != null && detail.indicators.rsi?.[detailHoverIdx] != null
+                                      ? detail.indicators.rsi[detailHoverIdx].toFixed(1)
+                                      : detail.indicators.summary.rsi.value}
+                                  </strong>
+                                </span>
+                                <span className="ind-strip-meta">
+                                  {detail.indicators.summary.rsi.text} · próg wyjścia &lt;44, wykupienie &gt;70
+                                  <button
+                                    type="button"
+                                    className={`ind-stretch-btn ${expandedInd.rsi ? 'active' : ''}`}
+                                    onClick={() => setExpandedInd((p) => ({ ...p, rsi: !p.rsi }))}
+                                  >
+                                    {expandedInd.rsi ? 'Zwiń' : '⇕ Rozciągnij'}
+                                  </button>
+                                </span>
+                              </div>
+                              <div className={getIndWrapClass('rsi', false)}>
+                                <canvas ref={detailRsiRef} />
+                              </div>
+                            </div>
+
+                            <div className="ind-strip">
+                              <div className="ind-strip-head">
+                                <span className="ind-strip-title">
+                                  2. MACD (12, 26, 9) — Momentum i Histogram 3D
+                                  <strong className={`mono ${statusClass(detail.indicators.summary.macd.status)}`}>
+                                    {detail.indicators.summary.macd.histogramPct >= 0 ? '+' : ''}
+                                    {detail.indicators.summary.macd.histogramPct}%
+                                  </strong>
+                                </span>
+                                <span className="ind-strip-meta">
+                                  {detail.indicators.summary.macd.text} · ciągła błękit: MACD, przerywana złota: Sygnał
+                                  <button
+                                    type="button"
+                                    className={`ind-stretch-btn ${expandedInd.macd ? 'active' : ''}`}
+                                    onClick={() => setExpandedInd((p) => ({ ...p, macd: !p.macd }))}
+                                  >
+                                    {expandedInd.macd ? 'Zwiń' : '⇕ Rozciągnij'}
+                                  </button>
+                                </span>
+                              </div>
+                              <div className={getIndWrapClass('macd', false)}>
+                                <canvas ref={detailMacdRef} />
+                              </div>
+                            </div>
+
+                            <div className="ind-strip">
+                              <div className="ind-strip-head">
+                                <span className="ind-strip-title">
+                                  3. Średnie kroczące (EMA 9 / EMA 21 / EMA 50)
+                                  <strong className={`mono ${statusClass(detail.indicators.summary.ma?.status)}`}>
+                                    {detail.indicators.summary.ma?.spreadPct >= 0 ? '+' : ''}
+                                    {detail.indicators.summary.ma?.spreadPct ?? 0}%
+                                  </strong>
+                                </span>
+                                <span className="ind-strip-meta">
+                                  {detail.indicators.summary.ma?.text} · zieleń: EMA 9, błękit: EMA 21, przerywana złota: EMA 50
+                                  <button
+                                    type="button"
+                                    className={`ind-stretch-btn ${expandedInd.ma ? 'active' : ''}`}
+                                    onClick={() => setExpandedInd((p) => ({ ...p, ma: !p.ma }))}
+                                  >
+                                    {expandedInd.ma ? 'Zwiń' : '⇕ Rozciągnij'}
+                                  </button>
+                                </span>
+                              </div>
+                              <div className={getIndWrapClass('ma', false)}>
+                                <canvas ref={detailMaRef} />
+                              </div>
+                            </div>
+                          </div>
+                        </>
+                      )}
+                    </article>
+
+                    {/* OPTYMALNY HORYZONT WZROSTU (1d / 7d / 10d / 14d) ORAZ REGUŁY WYJŚCIA Z PROJEKTU (EMA / MACD / RSI) */}
+                    {(detail.optimalHorizons || detail.exitSignal) && (
+                      <article className="panel glass-slab">
+                        <div className="panel-head">
+                          <div>
+                            <h2>Horyzont oczekiwanego wzrostu (1d / 7d / 10d / 14d) i Reguły wyjścia z projektu</h2>
+                            <p className="panel-sub">
+                              {detail.optimalHorizons?.recommendationText}
+                            </p>
+                          </div>
+                          {detail.exitSignal && (
+                            <span
+                              className={`badge ${
+                                detail.exitSignal.badgeType === 'down'
+                                  ? 'badge-down'
+                                  : detail.exitSignal.badgeType === 'amber'
+                                  ? 'badge-amber'
+                                  : 'badge-up'
+                              }`}
+                            >
+                              {detail.exitSignal.actionLabel}
+                            </span>
+                          )}
+                        </div>
+
+                        {detail.optimalHorizons?.horizons && (
+                          <div className="horizon-cards-grid">
+                            {detail.optimalHorizons.horizons.map((h) => {
+                              const isBest = detail.optimalHorizons.bestHorizon?.key === h.key;
+                              return (
+                                <div key={h.key} className={`horizon-card ${isBest ? 'best' : ''}`}>
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <strong style={{ color: '#FFFFFF', fontSize: 13 }}>{h.shortLabel}</strong>
+                                    {isBest && <span className="badge badge-up">Najlepszy</span>}
+                                  </div>
+                                  <div className="mono text-up" style={{ fontSize: 15, fontWeight: 800 }}>
+                                    {h.avgMaxGainPct != null ? `+${h.avgMaxGainPct}%` : '—'}
+                                  </div>
+                                  <div className="panel-sub mono" style={{ fontSize: 11.2 }}>
+                                    Trafność: <b>{h.hitRatePct != null ? `${h.hitRatePct}%` : '—'}</b> ({h.signalsTested} sygn.)
+                                  </div>
+                                  <div className="panel-sub mono" style={{ fontSize: 11 }}>
+                                    Szczyt ok. {h.avgPeakDay}. dnia
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {detail.exitSignal && (
+                          <div
+                            className={`exit-rules-card ${
+                              detail.exitSignal.action === 'EXIT'
+                                ? 'exit'
+                                : detail.exitSignal.action === 'WATCH'
+                                ? 'watch'
+                                : 'hold'
+                            }`}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                              <strong style={{ color: '#FFFFFF', fontSize: 13.5 }}>
+                                Kiedy wyjść z projektu (ocena pogorszenia EMA, MACD i RSI)
+                              </strong>
+                              <span className="mono" style={{ fontSize: 12, color: '#CBD5E1' }}>
+                                Ryzyko wyjścia: <b>{detail.exitSignal.riskScore}/100</b>
+                              </span>
+                            </div>
+                            <p style={{ margin: '6px 0 8px', fontSize: 12.8, color: '#E2E8F0' }}>
+                              {detail.exitSignal.summary}
+                            </p>
+
+                            <div className="exit-cond-list">
+                              {(detail.exitSignal.conditions || []).slice(0, 3).map((cond, idx) => (
+                                <div key={idx} className="exit-cond-item">
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
+                                    <strong style={{ color: '#FFFFFF', fontSize: 11.5 }}>{cond.indicator}</strong>
+                                    <span
+                                      className={
+                                        cond.status === 'exit'
+                                          ? 'text-down'
+                                          : cond.status === 'warn'
+                                          ? 'text-amber'
+                                          : 'text-up'
+                                      }
+                                      style={{ fontWeight: 700, fontSize: 11 }}
+                                    >
+                                      {cond.status === 'exit' ? 'WYJDŹ' : cond.status === 'warn' ? 'UWAGA' : 'OK'}
+                                    </span>
+                                  </div>
+                                  <div className="panel-sub" style={{ fontSize: 11.4 }}>{cond.detail}</div>
+                                </div>
+                              ))}
+                            </div>
+
+                            <ul className="reasons-list" style={{ fontSize: 12.2 }}>
+                              {(detail.exitSignal.exitChecklist || []).map((rule, i) => (
+                                <li key={i}>{rule}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </article>
+                    )}
+
+                    {/* WYKRES 3D POWTARZALNOŚCI FAL WZROSTOWYCH + BACKTEST 90-180 DNI + ALT/BTC */}
+                    <article className="panel glass-slab">
+                      <div className="panel-head">
+                        <div>
+                          <h2>Powtarzalność fal wzrostowych 3D i Backtest (do 180 dni)</h2>
+                          <p className="panel-sub">
+                            Historyczne rajdy w górę (&gt; +7%), skuteczność sygnałów RSI/EMA/kompresji w oknie 7 dni oraz relatywna siła względem BTC.
+                          </p>
+                        </div>
+                        {detail.relativeBtc && !detail.relativeBtc.isBtc && (
+                          <span className="badge badge-accent">
+                            {detail.relativeBtc.relativeLabel} · Korelacja z BTC: {detail.relativeBtc.correlationWithBtc ?? '—'}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="backtest-kpi-grid">
+                        <div className="qm-box">
+                          <span>Trafność sygnałów (7d ≥ +4%)</span>
+                          <strong className="mono text-up">
+                            {detail.backtest?.winRate7dPct != null
+                              ? `${detail.backtest.winRate7dPct}% (${detail.backtest.signalsCount} sygn.)`
+                              : 'Brak sygnałów'}
+                          </strong>
+                        </div>
+                        <div className="qm-box">
+                          <span>Śr. maks. ruch po sygnale</span>
+                          <strong className="mono text-accent">
+                            {detail.backtest?.avgMaxGain7dPct != null ? `+${detail.backtest.avgMaxGain7dPct}%` : '—'}
+                          </strong>
+                        </div>
+                        <div className="qm-box">
+                          <span>Średnia fala wzrostowa</span>
+                          <strong className="mono text-up">
+                            +{detail.historicalWaves?.avgRallyPct || 0}% ({detail.historicalWaves?.avgDurationDays || 0} dni)
+                          </strong>
+                        </div>
+                        <div className="qm-box">
+                          <span>Największa fala (180d)</span>
+                          <strong className="mono text-amber">
+                            +{detail.historicalWaves?.maxRallyPct || 0}% · ALT/BTC 90d:{' '}
+                            {detail.relativeBtc?.outperformance90dPct != null
+                              ? `${detail.relativeBtc.outperformance90dPct >= 0 ? '+' : ''}${detail.relativeBtc.outperformance90dPct}%`
+                              : '—'}
+                          </strong>
+                        </div>
+                      </div>
+
+                      <div className="chart-wrap chart-waves-wrap">
+                        <canvas ref={detailWavesRef} />
+                      </div>
+                    </article>
+                  </div>
+
+                  <div className="detail-side-stack">
+                    <article className="panel glass-slab">
+                      <div className="panel-head">
+                        <div>
+                          <h2>Bryła 3D — 4 filary oceny</h2>
+                          <p className="panel-sub">Równowaga historii, trendu, wolumenu i wiadomości</p>
+                        </div>
+                      </div>
+                      <div className="chart-wrap chart-radar-wrap">
+                        <canvas ref={detailRadarRef} />
+                      </div>
+                      <div className="detail-levels-grid">
+                        <div className="level-box">
+                          <span>Najbliższe wsparcie</span>
+                          <strong className="mono text-up">{fmtPrice(detail.levels.support)}</strong>
+                        </div>
+                        <div className="level-box">
+                          <span>Najbliższy opór</span>
+                          <strong className="mono text-down">{fmtPrice(detail.levels.resistance)}</strong>
+                        </div>
+                        <div className="level-box">
+                          <span>Cel bazowy (+{detail.coin.prediction.expectedAmplitudeMin}%)</span>
+                          <strong className="mono text-accent">{fmtPrice(detail.levels.targetBase)}</strong>
+                        </div>
+                        <div className="level-box">
+                          <span>Wysoka amplituda (+{detail.coin.prediction.expectedAmplitudeMax}%)</span>
+                          <strong className="mono text-up">{fmtPrice(detail.levels.targetHigh)}</strong>
+                        </div>
+                      </div>
+                    </article>
+
+                    <article className="panel glass-slab">
+                      <div className="panel-head">
+                        <div>
+                          <h2>Ostatnie sygnały z Backtestu i wiadomości</h2>
+                          <p className="panel-sub">Jak rynek reagował w ciągu 7 dni od historycznego sygnału</p>
+                        </div>
+                      </div>
+                      {detail.backtest?.signals?.length > 0 && (
+                        <div style={{ marginBottom: 14, overflowX: 'auto' }}>
+                          <table className="snap-table">
+                            <thead>
+                              <tr>
+                                <th>Data</th>
+                                <th>Sygnał</th>
+                                <th>Maks. 7d</th>
+                                <th>Wynik</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {detail.backtest.signals.slice(0, 5).map((s, idx) => (
+                                <tr key={idx}>
+                                  <td className="mono">{s.dateLabel}</td>
+                                  <td>{s.setupType}</td>
+                                  <td className="mono text-up">+{s.maxGain7dPct}%</td>
+                                  <td>
+                                    <span className={`badge ${s.hit ? 'badge-up' : 'badge-neutral'}`}>
+                                      {s.hit ? 'Trafiony' : 'Słaby'}
+                                    </span>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                      <ul className="reasons-list">
+                        {detail.coin.prediction.reasons.map((r, i) => (
+                          <li key={i}>{r}</li>
+                        ))}
+                      </ul>
+                      <h3 className="mini-heading">Wiadomości dotyczące {detail.coin.symbol}</h3>
+                      <div className="news-feed-list compact">
+                        {detail.coin.news.articles?.length > 0 ? (
+                          detail.coin.news.articles.map((a, idx) => (
+                            <a
+                              key={idx}
+                              className="news-item"
+                              href={a.link}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              <div className="news-item-top">
+                                <span>{a.source} · {timeAgoPl(a.publishedAt)}</span>
+                                <span
+                                  className={`badge ${
+                                    a.sentiment === 'positive'
+                                      ? 'badge-up'
+                                      : a.sentiment === 'negative'
+                                      ? 'badge-down'
+                                      : 'badge-neutral'
+                                  }`}
+                                >
+                                  {a.sentimentLabel}
+                                </span>
+                              </div>
+                              <div className="news-item-title">{a.title}</div>
+                            </a>
+                          ))
+                        ) : (
+                          <div className="panel-sub">
+                            Brak osobnych nagłówków wyłącznie dla {detail.coin.symbol} — model uwzględnia ogólny sentyment rynku ({newsSum?.sentimentIndex}/100 pkt).
+                          </div>
+                        )}
+                      </div>
+                    </article>
+                  </div>
+                </div>
+              </>
+            )}
+          </section>
+        )}
+
+        {/* ============================================================
+            WIDOK 3: BACKTEST MIGAWEK (VERCEL CRON) I SYSTEM ALERTÓW WYBICIA
+            ============================================================ */}
+        {activeTab === 'alerts' && (
+          <section>
+            <div className="screen-back-row">
+              <button type="button" className="btn-back" onClick={handleGoBack}>
+                ← Wróć do poprzedniego widoku
+              </button>
+            </div>
+            <div className="section-header glass-header-strip">
+              <div>
+                <h1>Backtest migawek Top 8 i System Alertów Wybicia</h1>
+                <p className="section-desc">
+                  Automatyczne migawki co 6 godzin (Vercel Cron) weryfikują w czasie rzeczywistym trafność wskazań Top 8,
+                  a silnik alertów wybicia monitoruje przebicie oporu oraz potrójne potwierdzenie wskaźników <strong>RSI + MACD + ADX</strong>.
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button
+                  className="btn btn-primary"
+                  onClick={handleSaveSnapshotNow}
+                  disabled={savingSnap}
+                >
+                  {savingSnap ? 'Zapisywanie migawki…' : 'Zapisz migawkę Top 8 teraz'}
+                </button>
+                <button
+                  className="btn btn-secondary"
+                  onClick={handleEnableBrowserNotifications}
+                >
+                  {browserNotifPerm === 'granted'
+                    ? 'Powiadomienia przeglądarki: WŁĄCZONE'
+                    : 'Włącz powiadomienia przeglądarki'}
+                </button>
+              </div>
+            </div>
+
+            <div className="grid-two-balanced">
+              {/* System Alertów Wybicia */}
+              <article className="panel glass-slab">
+                <div className="panel-head">
+                  <div>
+                    <h2>Konfigurator Alertów Wybicia</h2>
+                    <p className="panel-sub">
+                      Alerty działają w aplikacji na żywo (co 2 min), przez powiadomienia przeglądarki oraz opcjonalnie serwerowo (Telegram / Webhook / Vercel Cron).
+                    </p>
+                  </div>
+                </div>
+
+                <form className="alert-form-grid" onSubmit={handleAddAlertRule}>
+                  <label className="form-field">
+                    <span>Projekt</span>
+                    <select
+                      className="select-input"
+                      value={alertCoinId}
+                      onChange={(e) => setAlertCoinId(e.target.value)}
+                    >
+                      <option value="__top8__">Dowolny projekt z Top 8</option>
+                      {(overview?.coins || []).filter((c) => !c.isStableOrWrapped).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          #{c.rank} {c.name} ({c.symbol})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="form-field">
+                    <span>Warunek wybicia</span>
+                    <select
+                      className="select-input"
+                      value={alertCondition}
+                      onChange={(e) => setAlertCondition(e.target.value)}
+                    >
+                      {Object.entries(conditionLabels).map(([k, lbl]) => (
+                        <option key={k} value={k}>{lbl}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="form-field">
+                    <span>Próg (pkt / USD / %)</span>
+                    <input
+                      type="number"
+                      step="any"
+                      value={alertThreshold}
+                      onChange={(e) => setAlertThreshold(e.target.value)}
+                      placeholder="np. 75"
+                    />
+                  </label>
+
+                  <button type="submit" className="btn btn-primary">
+                    Dodaj alert
+                  </button>
+                </form>
+
+                <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
+                  <input
+                    type="url"
+                    className="text-input"
+                    style={{ flex: 1, minWidth: 220 }}
+                    placeholder="Opcjonalny HTTPS Webhook (Discord / n8n / Zapier) — na Vercel też Telegram ENV"
+                    value={webhookUrl}
+                    onChange={(e) => setWebhookUrl(e.target.value)}
+                  />
+                  <button type="button" className="btn btn-secondary" onClick={handleSendTestAlert}>
+                    Testuj alert wybicia
+                  </button>
+                </div>
+
+                {alertFeedback && (
+                  <div className="security-banner" style={{ marginBottom: 12 }}>
+                    {alertFeedback}
+                  </div>
+                )}
+
+                <h3 className="mini-heading">Aktywne reguły obserwacji ({alerts.length})</h3>
+                <div className="alert-list">
+                  {alerts.map((r) => (
+                    <div key={r.id} className={`alert-row ${r.triggered ? 'triggered' : ''}`}>
+                      <div>
+                        <div style={{ fontWeight: 700, color: '#FFFFFF' }}>
+                          {r.coinLabel}{' '}
+                          {r.triggered ? (
+                            <span className="badge badge-up">SYGNAŁ AKTYWNY</span>
+                          ) : (
+                            <span className="badge badge-neutral">Czuwa</span>
+                          )}
+                        </div>
+                        <div className="panel-sub">
+                          {conditionLabels[r.condition] || r.condition}
+                          {r.threshold > 0 ? ` (próg: ${r.threshold})` : ''}
+                        </div>
+                        {r.lastMatchText && (
+                          <div className="text-up" style={{ fontSize: 12, marginTop: 3 }}>
+                            {r.lastMatchText}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        className="btn btn-danger-outline btn-sm"
+                        onClick={() => setAlerts((prev) => prev.filter((x) => x.id !== r.id))}
+                      >
+                        Usuń
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                {alertLogs.length > 0 && (
+                  <>
+                    <h3 className="mini-heading">Ostatnie wyzwolone alerty</h3>
+                    <div className="alert-list">
+                      {alertLogs.slice(0, 6).map((l) => (
+                        <div key={l.id} className="alert-row triggered">
+                          <div>
+                            <strong>{l.name} ({l.symbol})</strong> · <span className="mono">{l.time}</span>
+                            <div className="panel-sub">{l.detail}</div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </article>
+
+              {/* Baza Migawek i Weryfikacja Trafności w Czasie */}
+              <article className="panel glass-slab">
+                <div className="panel-head">
+                  <div>
+                    <h2>Baza migawek Top 8 — Weryfikacja skuteczności</h2>
+                    <p className="panel-sub">
+                      Magazyn: <b>{snapshotsData?.storageMode || 'Ładowanie…'}</b> · {snapshotsData?.cronSchedule || 'Vercel Cron co 6h'}
+                    </p>
+                  </div>
+                </div>
+
+                {snapshotsData?.snapshots?.length ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    {snapshotsData.snapshots.slice(0, 5).map((snap) => (
+                      <div
+                        key={snap.id}
+                        style={{
+                          border: '1px solid rgba(148,163,184,0.2)',
+                          borderRadius: 12,
+                          padding: 12,
+                          background: 'rgba(10,16,28,0.75)'
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 10,
+                            marginBottom: 8,
+                            flexWrap: 'wrap'
+                          }}
+                        >
+                          <div>
+                            <strong className="mono">
+                              {new Date(snap.createdAt).toLocaleString('pl-PL')}
+                            </strong>{' '}
+                            <span className="badge badge-neutral">{snap.source}</span>
+                          </div>
+                          <div className="mono" style={{ fontSize: 12 }}>
+                            Zwycięzcy:{' '}
+                            <b className="text-up">
+                              {snap.evaluation.winnersCount}/{snap.evaluation.totalEvaluated}
+                            </b>{' '}
+                            · Śr. zmiana:{' '}
+                            <b
+                              className={
+                                (snap.evaluation.avgReturnPct ?? 0) >= 0 ? 'text-up' : 'text-down'
+                              }
+                            >
+                              {snap.evaluation.avgReturnPct != null
+                                ? fmtPct(snap.evaluation.avgReturnPct)
+                                : '—'}
+                            </b>
+                          </div>
+                        </div>
+
+                        <div style={{ overflowX: 'auto' }}>
+                          <table className="snap-table">
+                            <thead>
+                              <tr>
+                                <th>#</th>
+                                <th>Projekt</th>
+                                <th>Cena w migawce</th>
+                                <th>Cena teraz</th>
+                                <th>Zrealizowany ruch</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {snap.top8.map((item) => (
+                                <tr
+                                  key={item.id}
+                                  style={{ cursor: 'pointer' }}
+                                  onClick={() => openProjectProfile(item.id)}
+                                >
+                                  <td className="mono">{item.pos}</td>
+                                  <td>
+                                    <b>{item.symbol}</b>{' '}
+                                    <span className="text-muted">(#{item.rank})</span>
+                                  </td>
+                                  <td className="mono">{fmtPrice(item.priceAtSnapshot)}</td>
+                                  <td className="mono">{fmtPrice(item.currentPrice)}</td>
+                                  <td
+                                    className={`mono ${
+                                      (item.realizedChangePct ?? 0) >= 0 ? 'text-up' : 'text-down'
+                                    }`}
+                                  >
+                                    <b>
+                                      {item.realizedChangePct != null
+                                        ? fmtPct(item.realizedChangePct)
+                                        : '0,00%'}
+                                    </b>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="panel-sub">Ładowanie bazy migawek…</div>
+                )}
+              </article>
+            </div>
+          </section>
+        )}
+
+        {/* ============================================================
+            WIDOK 4: 5 LEGALNYCH GIEŁD MiCA
+            ============================================================ */}
+        {activeTab === 'exchanges' && overview && (
+          <section>
+            <div className="screen-back-row">
+              <button type="button" className="btn-back" onClick={handleGoBack}>
+                ← Wróć do poprzedniego widoku
+              </button>
+            </div>
+            <div className="section-header glass-header-strip">
+              <div>
+                <h1>5 największych legalnych giełd kryptowalut w UE (MiCA)</h1>
+                <p className="section-desc">{overview.regulatoryNote}</p>
+              </div>
+              <button
+                className={overview.portfolio?.demoEnabled ? 'btn btn-secondary' : 'btn btn-primary'}
+                onClick={handleToggleDemo}
+              >
+                {overview.portfolio?.demoEnabled ? 'Wyłącz tryb demo portfela' : 'Włącz tryb demo portfela'}
+              </button>
+            </div>
+
+            <div className="grid-two-balanced">
+              <article className="panel glass-slab">
+                <div className="panel-head">
+                  <div>
+                    <h2>Kolumny 3D — dostępne aktywa i cena BTC na żywo</h2>
+                    <p className="panel-sub">Porównanie 5 regulowanych giełd w czasie rzeczywistym</p>
+                  </div>
+                </div>
+                <div className="chart-wrap chart-exchanges-wrap">
+                  <canvas ref={exchangesCanvasRef} />
+                </div>
+              </article>
+
+              <article className="panel glass-slab">
+                <div className="panel-head">
+                  <div>
+                    <h2>Twój połączony portfel giełdowy (Pierścień 3D)</h2>
+                    <p className="panel-sub">
+                      {overview.portfolio?.mode === 'live'
+                        ? 'Synchronizacja na żywo przez szyfrowane połączenie Read-Only API.'
+                        : overview.portfolio?.mode === 'demo'
+                        ? 'Przykładowy portfel rozłożony na 5 legalnych giełd MiCA (ceny na żywo).'
+                        : 'Połącz konto Read-Only API poniżej lub włącz tryb demo.'}
+                    </p>
+                  </div>
+                  <strong className="portfolio-total">
+                    {(overview.portfolio?.totalUsd || 0).toLocaleString('pl-PL', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2
+                    })}{' '}
+                    USD
+                  </strong>
+                </div>
+                <div className="portfolio-visual-wrap">
+                  <div className="donut-box donut-large">
+                    <canvas ref={portfolioDonutRef} />
+                  </div>
+                  <div className="portfolio-holdings-list">
+                    {overview.portfolio?.holdings?.length ? (
+                      overview.portfolio.holdings.slice(0, 6).map((h, i) => {
+                        const colors = ['#3B82F6', '#10B981', '#8B5CF6', '#F59E0B', '#14B8A6', '#EF4444'];
+                        const share =
+                          overview.portfolio.totalUsd > 0
+                            ? ((h.usdValue / overview.portfolio.totalUsd) * 100).toFixed(1)
+                            : '0';
+                        return (
+                          <div key={`${h.exchangeId}-${h.asset}`} className="holding-row">
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <i className="dot" style={{ background: colors[i % colors.length], color: colors[i % colors.length] }} />
+                              <strong>{h.asset}</strong>
+                              <span className="badge badge-neutral">{h.exchangeName}</span>
+                            </div>
+                            <div className="mono">
+                              <b>{h.usdValue.toLocaleString('pl-PL', { maximumFractionDigits: 2 })} USD</b>{' '}
+                              <span className="text-muted" style={{ fontSize: 11.5 }}>({share}%)</span>
+                            </div>
+                          </div>
+                        );
+                      })
+                    ) : (
+                      <div className="panel-sub">
+                        Brak podłączonych sald. Podłącz klucz Read-Only API na jednej z 5 giełd poniżej, aby wyświetlić 3D pierścień portfela.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </article>
+            </div>
+
+            <div className="exchanges-grid">
+              {(overview.exchanges || []).map((ex) => (
+                <article key={ex.id} className="exchange-card glass-slab">
+                  <div className="exchange-card-head">
+                    <div>
+                      <h3 className="exchange-name">{ex.name}</h3>
+                      <span className="panel-sub">{ex.entity}</span>
+                    </div>
+                    {ex.connected ? (
+                      <span className="badge badge-up">Konto połączone</span>
+                    ) : ex.online ? (
+                      <span className="badge badge-accent">Online</span>
+                    ) : (
+                      <span className="badge badge-down">Offline</span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    <span className="badge badge-up">{ex.micaStatus}</span>
+                    <span className="badge badge-neutral">Nadzór: {ex.regulator}</span>
+                  </div>
+                  <div className="exchange-meta">
+                    <div>
+                      <span>Notowanie BTC</span>
+                      <strong className="mono">{ex.btcPrice ? fmtPrice(ex.btcPrice) : '—'}</strong>
+                    </div>
+                    <div>
+                      <span>Dostępne aktywa</span>
+                      <strong className="mono">{ex.listedAssetsCount} par spot</strong>
+                    </div>
+                    <div>
+                      <span>Spread / Latencja</span>
+                      <strong className="mono">
+                        {ex.spreadBps != null ? `${ex.spreadBps} bps` : '—'} · {ex.latencyMs || '—'} ms
+                      </strong>
+                    </div>
+                    <div>
+                      <span>Wpłaty FIAT</span>
+                      <strong>{ex.fiatSupport.join(', ')}</strong>
+                    </div>
+                  </div>
+                  {ex.maskedKey && <div className="panel-sub mono">Aktywny klucz: {ex.maskedKey}</div>}
+                  <div className="exchange-actions">
+                    <button
+                      className="btn btn-primary btn-sm"
+                      onClick={() => {
+                        setModalExchange(ex);
+                        setApiKeyInput('');
+                        setApiSecretInput('');
+                        setPassphraseInput('');
+                        setConnectError('');
+                      }}
+                    >
+                      {ex.connected ? 'Aktualizuj klucz API' : 'Połącz konto API'}
+                    </button>
+                    {ex.connected ? (
+                      <button
+                        className="btn btn-danger-outline btn-sm"
+                        onClick={() => handleDisconnect(ex.id)}
+                      >
+                        Rozłącz
+                      </button>
+                    ) : (
+                      <a
+                        className="btn btn-secondary btn-sm"
+                        href={ex.apiDocsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Panel API
+                      </a>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* ============================================================
+            WIDOK 5: PEŁNY RANKING TOP 100
+            ============================================================ */}
+        {activeTab === 'top100' && (
+          <section>
+            <div className="screen-back-row">
+              <button type="button" className="btn-back" onClick={handleGoBack}>
+                ← Wróć do poprzedniego widoku
+              </button>
+            </div>
+            <div className="section-header glass-header-strip">
+              <div>
+                <h1>Pełna analiza Top 100 projektów kryptowalutowych</h1>
+                <p className="section-desc">
+                  Sortuj po potencjale historycznym, sile względem BTC (ALT/BTC), amplitudzie lub kapitalizacji.
+                </p>
+              </div>
+              <div className="filter-controls">
+                <input
+                  type="search"
+                  className="text-input"
+                  placeholder="Szukaj projektu (np. BTC, Solana, LINK)…"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+                <select
+                  className="select-input"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value)}
+                >
+                  <option value="radar">Sortuj: Największy potencjał w górę</option>
+                  <option value="history">Sortuj: Najwyższy potencjał historyczny</option>
+                  <option value="altbtc">Sortuj: Siła względem BTC (ALT/BTC 7d)</option>
+                  <option value="amplitude">Sortuj: Największa amplituda (%)</option>
+                  <option value="trend">Sortuj: Najsilniejszy trend</option>
+                  <option value="news">Sortuj: Najlepsze wiadomości</option>
+                  <option value="rank">Sortuj: Kapitalizacja (1–100)</option>
+                </select>
+                <label className="toggle-chip">
+                  <input
+                    type="checkbox"
+                    checked={hideStables}
+                    onChange={(e) => setHideStables(e.target.checked)}
+                  />
+                  <span>Ukryj stablecoiny</span>
+                </label>
+              </div>
+            </div>
+
+            <article className="panel glass-slab table-panel">
+              <div className="table-scroll">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Projekt</th>
+                      <th>Cena (USD)</th>
+                      <th>ALT/BTC 7d</th>
+                      <th>Wykres 7 dni</th>
+                      <th>RSI / MACD / ADX</th>
+                      <th>Szansa w górę</th>
+                      <th>Amplituda w górę</th>
+                      <th>5 giełd MiCA</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredTop100.map((c) => {
+                      const top8Rank = top8PositionMap.get(c.id);
+                      const pts = makeSparklinePoints(c.sparkline, 74, 24);
+                      const stroke = c.change7d >= 0 ? '#34D399' : '#F87171';
+                      return (
+                        <tr key={c.id} onClick={() => openProjectProfile(c.id)}>
+                          <td className="mono text-muted">{c.rank}</td>
+                          <td>
+                            <div className="coin-ident">
+                              <img className="coin-logo" src={c.image} alt="" loading="lazy" />
+                              <div>
+                                <div className="coin-title">
+                                  {c.name}{' '}
+                                  {top8Rank && <span className="badge badge-up">T8 #{top8Rank}</span>}
+                                </div>
+                                <div className="coin-sym">
+                                  {c.symbol} · {fmtUsdCompact(c.marketCap)}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="mono"><strong>{fmtPrice(c.price)}</strong></td>
+                          <td className={`mono ${c.altVsBtc7d >= 0 ? 'text-up' : 'text-down'}`}>
+                            {fmtPct(c.altVsBtc7d)}
+                          </td>
+                          <td>
+                            {pts && (
+                              <svg width="74" height="24" viewBox="0 0 74 24" aria-hidden="true">
+                                <polyline fill="none" stroke={stroke} strokeWidth="2" points={pts} />
+                              </svg>
+                            )}
+                          </td>
+                          <td className="mono" style={{ fontSize: 12 }}>
+                            <span className="text-accent">{c.technical.rsi14}</span> /{' '}
+                            <span className={c.technical.macdHist >= 0 ? 'text-up' : 'text-down'}>
+                              {c.technical.macdHist >= 0 ? '+' : '−'}
+                            </span>{' '}
+                            / <span className="text-amber">{c.technical.adx14}</span>
+                          </td>
+                          <td>
+                            <strong className={`mono ${c.prediction.upwardChance >= 60 ? 'text-up' : ''}`}>
+                              {c.prediction.upwardChance}%
+                            </strong>
+                            <div style={{ fontSize: 11, color: 'var(--muted)' }}>{c.scores.composite} pkt</div>
+                          </td>
+                          <td>
+                            <span className="amp-pill">
+                              +{c.prediction.expectedAmplitudeMin}% – +{c.prediction.expectedAmplitudeMax}%
+                            </span>
+                          </td>
+                          <td>
+                            <div className="ex-badges">
+                              {c.exchanges.length ? (
+                                c.exchanges.map((e) => (
+                                  <span key={e} className="ex-chip">{EXCHANGE_LABELS[e] || e}</span>
+                                ))
+                              ) : (
+                                <span className="text-muted">—</span>
+                              )}
+                            </div>
+                          </td>
+                          <td>
+                            <button className="btn btn-secondary btn-sm">Profil 3D</button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </article>
+          </section>
+        )}
+      </main>
+
+      {/* Chmurka informacyjna po 1 sekundzie najechania na projekt w Top 8 kandydatów */}
+      {activeTab === 'radar' && !scatterFullscreen && hoverCard && (
+        <div
+          className="top8-hover-popover"
+          style={{ left: hoverCardPos.x, top: hoverCardPos.y }}
+          onMouseEnter={keepHoverCardOpen}
+          onMouseLeave={handleTop8MouseLeave}
+          role="tooltip"
+        >
+          <div className="hover-pop-head">
+            <div className="coin-ident">
+              {hoverCard.image && <img className="coin-logo" src={hoverCard.image} alt="" />}
+              <div>
+                <div className="coin-title" style={{ fontSize: 15 }}>
+                  {hoverCard.name} ({hoverCard.symbol})
+                </div>
+                <div className="panel-sub mono">Pozycja kapitalizacji #{hoverCard.rank}</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => openProjectProfile(hoverCard.id)}
+            >
+              Profil 3D
+            </button>
+          </div>
+
+          <div className="hover-pop-section">
+            <strong>Czego dotyczy projekt</strong>
+            {hoverCard.summary}
+          </div>
+
+          {!hoverCardLoading && hoverCard.principles && (
+            <div className="hover-pop-section">
+              <strong>Założenia projektu</strong>
+              {hoverCard.principles}
+            </div>
+          )}
+
+          {!hoverCardLoading && (
+            <div className="hover-pop-facts">
+              <div className="hover-fact-box">
+                <span>Kiedy powstał</span>
+                <strong>{hoverCard.foundedLabel || '—'}</strong>
+              </div>
+              <div className="hover-fact-box">
+                <span>Staż na giełdach</span>
+                <strong>{hoverCard.marketTenure || '—'}</strong>
+              </div>
+            </div>
+          )}
+
+          {!hoverCardLoading && (
+            <div className="hover-pop-section" style={{ marginBottom: 0 }}>
+              <strong>Daty istotnych wiadomości i kamieni milowych</strong>
+              <div className="hover-news-list">
+                {hoverCard.newsTimeline?.length > 0 ? (
+                  hoverCard.newsTimeline.map((n, i) => (
+                    <a
+                      key={i}
+                      href={n.link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hover-news-item"
+                    >
+                      <div className="hover-news-date">
+                        <span>{n.date}</span>
+                        <span
+                          className={
+                            n.sentiment === 'positive'
+                              ? 'text-up'
+                              : n.sentiment === 'negative'
+                              ? 'text-down'
+                              : 'text-muted'
+                          }
+                        >
+                          {n.sentimentLabel}
+                        </span>
+                      </div>
+                      <div>{n.title}</div>
+                    </a>
+                  ))
+                ) : (
+                  <div className="panel-sub" style={{ marginBottom: 4 }}>
+                    Brak dedykowanych nagłówków z ostatnich godzin — poniżej kluczowe daty historyczne projektu:
+                  </div>
+                )}
+                {(hoverCard.milestones || []).map((m, i) => (
+                  <div key={`ms-${i}`} className="hover-news-item">
+                    <div className="hover-news-date">
+                      <span>{m.date}</span>
+                      <span className="text-accent">Historia rynku</span>
+                    </div>
+                    <div>{m.label}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Pełnoekranowy tryb Mapy Okazji 3D Top 100 */}
+      {scatterFullscreen && (
+        <div
+          className="fullscreen-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mapa okazji 3D Top 100 — Pełny ekran"
+        >
+          <div className="fullscreen-card glass-slab">
+            <div className="fullscreen-toolbar">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn-back"
+                  onClick={() => setScatterFullscreen(false)}
+                >
+                  ← Wróć
+                </button>
+                <div>
+                  <h2 style={{ margin: '0 0 3px', color: '#FFFFFF', fontSize: 19 }}>
+                    Mapa okazji 3D Top 100 — Szansa vs Amplituda w górę (Pełny ekran)
+                  </h2>
+                  <p className="panel-sub">
+                    Odkolizyjne rozmieszczenie kul i etykiet. Kliknij dowolną kulę 3D, aby otworzyć jej Profil Cenowy 3D.
+                  </p>
+                </div>
+              </div>
+              <div className="fullscreen-controls">
+                <input
+                  type="search"
+                  className="text-input"
+                  placeholder="Podświetl ticker (np. TAO, SOL, ETH)…"
+                  value={scatterHighlight}
+                  onChange={(e) => setScatterHighlight(e.target.value)}
+                  style={{ width: 220 }}
+                />
+                <div className="segmented" role="group" aria-label="Zakres mapy">
+                  {[
+                    ['all', 'Wszystkie Top 100'],
+                    ['priority', 'Strefa priorytetowa'],
+                    ['top20', 'Top 20']
+                  ].map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`seg-btn ${scatterFocusZone === key ? 'active' : ''}`}
+                      onClick={() => setScatterFocusZone(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="segmented" role="group" aria-label="Powiększenie mapy">
+                  {[1, 1.5, 2, 3].map((z) => (
+                    <button
+                      key={z}
+                      type="button"
+                      className={`seg-btn ${scatterZoom === z ? 'active' : ''}`}
+                      onClick={() => setScatterZoom(z)}
+                    >
+                      {z}×
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setScatterFullscreen(false)}
+                >
+                  Zamknij pełny ekran ×
+                </button>
+              </div>
+            </div>
+
+            <div className="chart-wrap chart-fullscreen-wrap">
+              <canvas ref={fullScatterRef} />
+              <div ref={fullScatterTipRef} className="chart-tooltip hidden" />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Powiadomienie toast na żywo */}
+      {activeToast && (
+        <div className="alert-toast" role="status">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+            <strong className="text-up">{activeToast.title}</strong>
+            <button
+              onClick={() => setActiveToast(null)}
+              style={{ background: 'transparent', border: 0, color: '#94A3B8', cursor: 'pointer', fontSize: 16 }}
+              aria-label="Zamknij"
+            >
+              ×
+            </button>
+          </div>
+          <div style={{ fontSize: 12.5, color: '#E2E8F0' }}>{activeToast.msg}</div>
+        </div>
+      )}
+
+      {/* Modal bezpiecznego podłączenia konta Read-Only API */}
+      {modalExchange && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => e.target === e.currentTarget && setModalExchange(null)}
+        >
+          <div className="modal-card glass-slab">
+            <div className="modal-head">
+              <div>
+                <h2>Połącz konto — {modalExchange.name}</h2>
+                <p className="panel-sub">
+                  {modalExchange.micaStatus} · Nadzór: {modalExchange.regulator}
+                </p>
+              </div>
+              <button className="icon-close" onClick={() => setModalExchange(null)} aria-label="Zamknij">
+                ×
+              </button>
+            </div>
+
+            <div className="security-banner">
+              <strong>Bezpieczeństwo konta (Next.js / Vercel):</strong> Używaj wyłącznie klucza{' '}
+              <strong>Read-Only</strong>. Dane połączenia są szyfrowane (AES-256-GCM) w bezpiecznym ciasteczku{' '}
+              <code>HttpOnly</code> po stronie serwera.
+            </div>
+
+            <p className="modal-hint">{modalExchange.readOnlyHint}</p>
+
+            <form className="connect-form" onSubmit={handleConnectSubmit}>
+              <label className="form-field">
+                <span>{modalExchange.keyLabels.apiKey}</span>
+                <input
+                  type="text"
+                  required
+                  value={apiKeyInput}
+                  onChange={(e) => setApiKeyInput(e.target.value)}
+                  placeholder="Wklej klucz API (Read-Only)"
+                />
+              </label>
+
+              <label className="form-field">
+                <span>{modalExchange.keyLabels.apiSecret}</span>
+                <textarea
+                  rows={3}
+                  required
+                  value={apiSecretInput}
+                  onChange={(e) => setApiSecretInput(e.target.value)}
+                  placeholder="Wklej Secret Key (lub klucz prywatny PEM dla Coinbase)"
+                />
+              </label>
+
+              {modalExchange.requiresPassphrase && (
+                <label className="form-field">
+                  <span>{modalExchange.keyLabels.passphrase}</span>
+                  <input
+                    type="password"
+                    required
+                    value={passphraseInput}
+                    onChange={(e) => setPassphraseInput(e.target.value)}
+                    placeholder="Passphrase klucza OKX"
+                  />
+                </label>
+              )}
+
+              {connectError && <div className="form-error">{connectError}</div>}
+
+              <div className="modal-actions">
+                <a
+                  href={modalExchange.apiDocsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-secondary"
+                >
+                  Instrukcja API giełdy
+                </a>
+                <button type="submit" className="btn btn-primary" disabled={connectBusy}>
+                  {connectBusy ? 'Weryfikacja…' : 'Zweryfikuj i połącz konto'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <footer className="disclaimer-footer">
+        <div className="container">
+          <p>
+            <strong>Informacja o ryzyku:</strong> KryptoRadar PL (Next.js / Vercel) łączy dane rynkowe na żywo,
+            historię 180 dni, wskaźniki RSI/MACD/ADX, backtest statystyczny oraz analizę wiadomości. Przedstawiane wskaźniki
+            i prognozowane amplitudy mają charakter wyłącznie analityczno-informacyjny — nie stanowią porady inwestycyjnej.
+          </p>
+        </div>
+      </footer>
+    </>
+  );
+}
