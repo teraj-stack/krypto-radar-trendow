@@ -3,10 +3,12 @@
 import { useEffect, useRef } from 'react';
 
 /**
- * Ultralekka (1 warstwa GPU `translate3d`, zero podświetlenia tła, zero `mousemove`, 0% CPU w bezruchu)
- * scena fasetowanego tła z płynnym, **jednostajnie zwalniającym ruchem wyłącznie w jednym kierunku**:
- * - brak cofania, brak sprężynowania w dwie strony, brak obciążających warstw blasku/winiety.
- * - po każdym przewinięciu tło płynnie hamuje do pełnego zatrzymania i wyłącza pętlę rAF.
+ * Ultralekka (1 warstwa GPU `translate3d`, zero podświetlenia, zero `mousemove`, 0% CPU w bezruchu)
+ * scena fasetowanego tła ze ściśle monotonicznym hamowaniem (pierwszego rzędu, bez sprężyny):
+ * - ZERO odbicia / cofania w drugim kierunku (matematycznie wykluczony overshoot: 0 < alpha < 1).
+ * - tło zawsze płynie zgodnie z kierunkiem przewijania strony i po zatrzymaniu wyłącznie
+ *   jednokierunkowo, płynnie hamuje do celu, po czym zatrzymuje pętlę rAF.
+ * - clamp `scrollY` do `[0, maxScroll]` blokuje odbicie na krawędziach (overscroll macOS).
  */
 export default function ParallaxStage() {
   const facetsRef = useRef(null);
@@ -17,20 +19,28 @@ export default function ParallaxStage() {
     const reducedMotion =
       window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+    const PARALLAX_FACTOR = 0.22;
+    const TILE_H = 144; // okresowość pionowa faset SVG (brak szwu przy przewijaniu)
+    const BRAKE_RATE = 6.8; // ściśle monotoniczne wygaszanie prędkości (zero sprężyny/odbicia)
+
+    function getClampedTargetY() {
+      const doc = document.documentElement;
+      const maxScroll = Math.max(0, (doc ? doc.scrollHeight : 0) - window.innerHeight);
+      const clampedScroll = Math.max(0, Math.min(maxScroll, window.scrollY || 0));
+      return -clampedScroll * PARALLAX_FACTOR;
+    }
+
     let rafId = null;
     let lastTs = 0;
-    let lastScrollY = window.scrollY || 0;
-
-    // Ruch wyłącznie w jednym kierunku (drift >= 0, vel >= 0 — zero cofania!)
-    let drift = 0;
-    let vel = 0;
-
-    const TILE_H = 144; // idealna okresowość pionowa faset SVG (płynna pętla bez skoku)
+    let targetY = getClampedTargetY();
+    let currentY = targetY;
 
     function applyTransform() {
       if (!facetsRef.current) return;
-      const y = -(drift % TILE_H);
-      facetsRef.current.style.transform = `translate3d(0, ${y.toFixed(2)}px, 0)`;
+      let wrapped = currentY % TILE_H;
+      if (wrapped > 0) wrapped -= TILE_H;
+      if (Object.is(wrapped, -0)) wrapped = 0;
+      facetsRef.current.style.transform = `translate3d(0, ${wrapped.toFixed(2)}px, 0)`;
     }
 
     function step(now) {
@@ -43,46 +53,34 @@ export default function ParallaxStage() {
       const dt = lastTs ? Math.min(0.04, Math.max(0.004, (now - lastTs) / 1000)) : 0.016;
       lastTs = now;
 
-      if (reducedMotion) {
-        vel = 0;
+      const diff = targetY - currentY;
+      if (reducedMotion || Math.abs(diff) <= 0.08) {
+        currentY = targetY;
         applyTransform();
         rafId = null;
+        lastTs = 0;
         return;
       }
 
-      // Jednostajne hamowanie wyłącznie w jednym kierunku (stałe opóźnienie -> paraboliczna droga hamowania, zero cofania)
-      const decel = 380; // px/s² — gładkie, naturalne zwalnianie do zera
-      const prevVel = vel;
-      vel = Math.max(0, vel - decel * dt);
-      // Dokładna całka trapezowa odcinka drogi hamowania (s = (v0 + v1)/2 * dt)
-      drift += ((prevVel + vel) * 0.5) * dt;
-
+      // Ściśle jednokierunkowe hamowanie wykładnicze: alpha ∈ (0, 1) => brak jakiegokolwiek odbicia
+      const alpha = 1 - Math.exp(-BRAKE_RATE * dt);
+      currentY += diff * alpha;
       applyTransform();
-
-      if (vel <= 0.5) {
-        vel = 0;
-        rafId = null;
-        lastTs = 0;
-      } else {
-        rafId = requestAnimationFrame(step);
-      }
+      rafId = requestAnimationFrame(step);
     }
 
     function onScroll() {
       if (document.hidden) return;
-      const curY = window.scrollY || 0;
-      const delta = Math.abs(curY - lastScrollY);
-      lastScrollY = curY;
-      if (delta < 0.5) return;
+      const nextTarget = getClampedTargetY();
+      if (Math.abs(nextTarget - targetY) < 0.05) return;
+      targetY = nextTarget;
 
       if (reducedMotion) {
-        drift += delta * 0.22;
+        currentY = targetY;
         applyTransform();
         return;
       }
 
-      // Dodaj impuls wyłącznie dodatni (jeden kierunek) z łagodnym limitem prędkości
-      vel = Math.min(260, vel + Math.min(90, delta * 1.15));
       if (!rafId) {
         lastTs = 0;
         rafId = requestAnimationFrame(step);
@@ -94,17 +92,18 @@ export default function ParallaxStage() {
         cancelAnimationFrame(rafId);
         rafId = null;
         lastTs = 0;
-        vel = 0;
       }
     }
 
     applyTransform();
     window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
     document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
       window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []);

@@ -31,6 +31,7 @@ html, body {
   padding: 0;
   min-height: 100%;
   overflow-x: clip;
+  overscroll-behavior-y: none;
   background: var(--void);
   color: var(--ink);
   font-family: var(--font-sans), 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -54,19 +55,7 @@ html, body {
   contain: strict;
 }
 
-/* Warstwa 1 (daleka siatka ukośnych reliefów — 100% GPU translate3d, 0 przerysowań CPU) */
-.parallax-layer-far {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: -192px;
-  bottom: -192px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Cpath d='M0 0L96 96M96 0L0 96' stroke='rgba(148,163,184,0.085)' stroke-width='1' fill='none'/%3E%3C/svg%3E");
-  background-size: 96px 96px;
-  will-change: transform;
-}
-
-/* Warstwa 2 (wyraźny fasetowy deseń 3D izometrycznych rombów — wypalony raz, 120 FPS GPU) */
+/* Warstwa fasetowego deseniu 3D izometrycznych rombów — 100% GPU translate3d, bez podświetlenia */
 .parallax-layer-facets {
   position: absolute;
   left: 0;
@@ -76,22 +65,6 @@ html, body {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='84' height='144' viewBox='0 0 84 144'%3E%3Cg fill='none'%3E%3Cpolygon points='42,4 79,36 42,42 5,36' fill='rgba(76,128,198,0.085)'/%3E%3Cpolygon points='79,36 42,68 42,42' fill='rgba(0,0,0,0.42)'/%3E%3Cpolygon points='42,4 79,36 42,68 5,36' stroke='rgba(130,178,236,0.24)' stroke-width='1'/%3E%3Ccircle cx='42' cy='4' r='1.35' fill='rgba(191,219,254,0.45)'/%3E%3Cpolygon points='0,76 37,108 0,114 -37,108' fill='rgba(46,160,136,0.075)'/%3E%3Cpolygon points='84,76 121,108 84,114 47,108' fill='rgba(46,160,136,0.075)'/%3E%3Cpolygon points='0,76 37,108 0,140 -37,108' stroke='rgba(96,195,180,0.22)' stroke-width='1'/%3E%3Cpolygon points='84,76 121,108 84,140 47,108' stroke='rgba(96,195,180,0.22)' stroke-width='1'/%3E%3C/g%3E%3C/svg%3E");
   background-size: 84px 144px;
   will-change: transform;
-}
-
-.parallax-light-layer {
-  position: absolute;
-  inset: -24% -16%;
-  background:
-    radial-gradient(560px 420px at 20% 24%, rgba(56, 189, 248, 0.17), transparent 65%),
-    radial-gradient(620px 460px at 84% 38%, rgba(16, 185, 129, 0.16), transparent 66%),
-    radial-gradient(560px 440px at 52% 86%, rgba(139, 92, 246, 0.15), transparent 68%);
-  will-change: transform;
-}
-
-.parallax-vignette {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(ellipse at 50% 45%, transparent 50%, rgba(0, 0, 0, 0.64) 100%);
 }
 
 .topbar, main.container, .disclaimer-footer {
@@ -3666,30 +3639,14 @@ html[data-theme='light'] body {
   color: #0F172A;
 }
 
-/* Jasne, lodowo-niebieskie fasetowane tło z paraboliczną paralaksą GPU (jak na zrzucie) */
+/* Jasne, lodowo-niebieskie fasetowane tło (1 warstwa GPU, zero podświetlenia) */
 html[data-theme='light'] .parallax-stage {
   background: linear-gradient(155deg, #EEF4FE 0%, #DFEBFC 48%, #EBF2FE 100%);
-}
-
-html[data-theme='light'] .parallax-layer-far {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpath d='M0 0L160 160M160 0L0 160M80 0L160 80L80 160L0 80Z' stroke='rgba(92,130,214,0.14)' stroke-width='1' fill='none'/%3E%3C/svg%3E");
-  background-size: 160px 160px;
 }
 
 html[data-theme='light'] .parallax-layer-facets {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='144' viewBox='0 0 140 144'%3E%3Cg fill='none'%3E%3Cpolygon points='70,4 134,56 70,74 6,56' fill='rgba(255,255,255,0.46)'/%3E%3Cpolygon points='134,56 70,136 70,74' fill='rgba(176,204,248,0.22)'/%3E%3Cpolygon points='6,56 70,136 70,74' fill='rgba(216,232,255,0.28)'/%3E%3Cpolygon points='70,4 134,56 70,136 6,56' stroke='rgba(126,162,228,0.26)' stroke-width='1'/%3E%3Ccircle cx='124' cy='24' r='18' stroke='rgba(255,255,255,0.58)' stroke-width='1.1'/%3E%3C/g%3E%3C/svg%3E");
   background-size: 140px 144px;
-}
-
-html[data-theme='light'] .parallax-light-layer {
-  background:
-    radial-gradient(620px 460px at 18% 22%, rgba(255, 255, 255, 0.72), transparent 64%),
-    radial-gradient(640px 480px at 84% 36%, rgba(147, 197, 253, 0.28), transparent 66%),
-    radial-gradient(560px 440px at 48% 84%, rgba(191, 219, 254, 0.34), transparent 68%);
-}
-
-html[data-theme='light'] .parallax-vignette {
-  background: radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(148, 179, 232, 0.22) 100%);
 }
 
 /* Ciemny, elegancki górny pasek nawigacji nad jasnym płótnem (sygnatura przesłanej kompozycji) */
