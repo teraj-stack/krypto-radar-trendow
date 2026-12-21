@@ -38,6 +38,109 @@ const ALERTS_STORAGE_KEY = 'kryptoradar_alerts_v1';
 const WEBHOOK_STORAGE_KEY = 'kryptoradar_webhook_v1';
 const DRAWINGS_STORAGE_KEY = 'kryptoradar_drawings_321_v1';
 
+const YOUTUBE_TAB_CONFIG = {
+  crypto321: {
+    tabKey: 'crypto321',
+    apiSlug: 'c321',
+    icon: '🎬',
+    shortLabel: '321 Crypto',
+    menuLabel: '🎬 321 Crypto (20)',
+    menuTip: 'Recenzje 20 ostatnich filmów kanału 321 Crypto (AT, S&P 500, cykle)',
+    title: '321 Crypto — Recenzje i podsumowanie 20 ostatnich filmów',
+    name: '321 Crypto',
+    handle: '@321Crypto',
+    url: 'https://www.youtube.com/@321Crypto',
+    placeholder: 'Szukaj wątku (np. Binance, S&P 500, Q1 2027, ENA, DCA)…',
+    focusTag: 'PL · AT / Makro'
+  },
+  ec: {
+    tabKey: 'ec',
+    apiSlug: 'ec',
+    icon: '📚',
+    shortLabel: 'EC Encyklopedia',
+    menuLabel: '📚 EC Encyklopedia',
+    menuTip: 'Encyklopedia Kryptowalut — recenzje 20 filmów (DAC8, MiCA, altcoiny)',
+    title: 'Encyklopedia Kryptowalut (EC) — Recenzje i podsumowanie 20 ostatnich filmów',
+    name: 'Encyklopedia Kryptowalut',
+    handle: '@EncyklopediaKryptowalut',
+    url: 'https://www.youtube.com/@EncyklopediaKryptowalut',
+    placeholder: 'Szukaj wątku (np. DAC8, skarbówka, kwantowe, ETH, Binance, Fed)…',
+    focusTag: 'PL · Newsy / MiCA'
+  },
+  itc: {
+    tabKey: 'itc',
+    apiSlug: 'itc',
+    icon: '📐',
+    shortLabel: 'IntoTheCryptoverse',
+    menuLabel: '📐 Into The Cryptoverse',
+    menuTip: 'Benjamin Cowen — modele ryzyka, cykle 4-letnie, BTC.D, ALT/BTC i makro',
+    title: 'Into The Cryptoverse (Benjamin Cowen) — Analiza ilościowa i cykle (20 filmów)',
+    name: 'Into The Cryptoverse',
+    handle: '@intothecryptoverse',
+    url: 'https://www.youtube.com/channel/UCRvqjQPSeaWn-uEx-w0XOIg',
+    placeholder: 'Szukaj wątku (np. BTC.D, risk metric, ETH/BTC, Fed, recession)…',
+    focusTag: 'EN · Quant / Cykle'
+  },
+  coinbureau: {
+    tabKey: 'coinbureau',
+    apiSlug: 'coinbureau',
+    icon: '🏛',
+    shortLabel: 'Coin Bureau',
+    menuLabel: '🏛 Coin Bureau',
+    menuTip: 'Fundamenty projektów Top 100, tokenomika, regulacje SEC/MiCA i makro',
+    title: 'Coin Bureau — Fundamenty Top 100, tokenomika i regulacje (20 filmów)',
+    name: 'Coin Bureau',
+    handle: '@CoinBureau',
+    url: 'https://www.youtube.com/@CoinBureau',
+    placeholder: 'Szukaj wątku (np. Ethereum, SEC, ETF, regulation, tokenomics, SOL)…',
+    focusTag: 'EN · Fundamenty'
+  },
+  altcoindaily: {
+    tabKey: 'altcoindaily',
+    apiSlug: 'altcoindaily',
+    icon: '🔥',
+    shortLabel: 'Altcoin Daily',
+    menuLabel: '🔥 Altcoin Daily',
+    menuTip: 'Codzienny barometr sentymentu detalicznego, narracje AI/RWA/ETF i altcoiny',
+    title: 'Altcoin Daily — Barometr sentymentu detalicznego i narracji (20 filmów)',
+    name: 'Altcoin Daily',
+    handle: '@AltcoinDaily',
+    url: 'https://www.youtube.com/@AltcoinDaily',
+    placeholder: 'Szukaj wątku (np. Bitcoin, Ethereum, XRP, AI, liquidity, crash, ETF)…',
+    focusTag: 'EN · Sentyment'
+  },
+  phil: {
+    tabKey: 'phil',
+    apiSlug: 'phil',
+    icon: '🇵🇱',
+    shortLabel: 'Phil Konieczny',
+    menuLabel: '🇵🇱 Phil Konieczny',
+    menuTip: 'Lider polskiego rynku krypto — Crypto News, cykle BTC, złoto i bezpieczeństwo',
+    title: 'Phil Konieczny — Crypto News, cykle Bitcoina i makro (20 filmów)',
+    name: 'Phil Konieczny',
+    handle: '@PhilKonieczny',
+    url: 'https://www.youtube.com/@PhilKonieczny',
+    placeholder: 'Szukaj wątku (np. Wiadomości, Bitcoin, złoto, makro, bezpieczeństwo)…',
+    focusTag: 'PL · Cykle / Makro'
+  },
+  glassnode: {
+    tabKey: 'glassnode',
+    apiSlug: 'glassnode',
+    icon: '⛓',
+    shortLabel: 'Glassnode',
+    menuLabel: '⛓ Glassnode On-Chain',
+    menuTip: 'Instytucjonalne dane on-chain — wolumeny Spot ETF, MVRV, LTH/STH i wieloryby',
+    title: 'Glassnode (On-Chain) — Przepływy Spot ETF, wieloryby i MVRV (20 filmów)',
+    name: 'Glassnode',
+    handle: '@glassnode',
+    url: 'https://www.youtube.com/@glassnode',
+    placeholder: 'Szukaj wątku (np. Spot ETF, MVRV, LTH, options, liquidity, BTC)…',
+    focusTag: 'EN · On-Chain / ETF'
+  }
+};
+
+const YOUTUBE_TAB_ORDER = ['crypto321', 'ec', 'itc', 'coinbureau', 'altcoindaily', 'phil', 'glassnode'];
+
 const DRAWING_TOOLS_321 = [
   { id: 'cursor', label: '↖ Kursor', reqPts: 0, hint: 'Tryb podglądu i odczytu celownika.' },
   { id: 'trend_fib', label: '◿ Trend-Fib (3 pkt)', reqPts: 3, hint: 'Kliknij 3 punkty: Dołek A → Szczyt B → Korekta C (wyznacza strefę 1.0–1.272 i 1.618).' },
@@ -104,18 +207,12 @@ export default function KryptoRadarApp() {
   const [pendingPoints, setPendingPoints] = useState([]);
   const [vlineLabel, setVlineLabel] = useState('FED FOMC');
 
-  // Podstrony „321 Crypto” oraz „EC” (Encyklopedia Kryptowalut) — recenzje 20 ostatnich filmów
-  const [channel321, setChannel321] = useState(null);
-  const [channel321Loading, setChannel321Loading] = useState(false);
-  const [channel321Error, setChannel321Error] = useState('');
-  const [channel321Category, setChannel321Category] = useState('all');
-  const [channel321Query, setChannel321Query] = useState('');
-
-  const [channelEc, setChannelEc] = useState(null);
-  const [channelEcLoading, setChannelEcLoading] = useState(false);
-  const [channelEcError, setChannelEcError] = useState('');
-  const [channelEcCategory, setChannelEcCategory] = useState('all');
-  const [channelEcQuery, setChannelEcQuery] = useState('');
+  // 7 podstron kanałów YouTube (321 Crypto, EC, Into The Cryptoverse, Coin Bureau, Altcoin Daily, Phil Konieczny, Glassnode)
+  const [channelsData, setChannelsData] = useState({});
+  const [channelsLoading, setChannelsLoading] = useState({});
+  const [channelsError, setChannelsError] = useState({});
+  const [channelsCategory, setChannelsCategory] = useState({});
+  const [channelsQuery, setChannelsQuery] = useState({});
 
   // Globalny AI Zbiorczy dla całej aplikacji (Top 100 MiCA + Makro + 321 Crypto + EC)
   const [collectiveAi, setCollectiveAi] = useState(null);
@@ -278,8 +375,7 @@ export default function KryptoRadarApp() {
 
   const exchangesCanvasRef = useRef(null);
   const portfolioDonutRef = useRef(null);
-  const channel321DonutRef = useRef(null);
-  const channelEcDonutRef = useRef(null);
+  const channelDonutRef = useRef(null);
 
   // Wczytaj zapisane alerty i uprawnienia powiadomień przeglądarki
   useEffect(() => {
@@ -531,39 +627,28 @@ export default function KryptoRadarApp() {
     }
   }, []);
 
-  const loadChannel321 = useCallback(async (force = false) => {
-    setChannel321Loading(true);
-    setChannel321Error('');
+  const loadYoutubeChannel = useCallback(async (tabKey, force = false) => {
+    const cfg = YOUTUBE_TAB_CONFIG[tabKey];
+    if (!cfg) return;
+    setChannelsLoading((prev) => ({ ...prev, [tabKey]: true }));
+    setChannelsError((prev) => ({ ...prev, [tabKey]: '' }));
     try {
-      const res = await fetch(`/api/channel-321${force ? '?force=1' : ''}`, {
+      const res = await fetch(`/api/channel/${cfg.apiSlug}${force ? '?force=1' : ''}`, {
         method: force ? 'POST' : 'GET',
         cache: 'no-store'
       });
       const json = await res.json();
-      if (!res.ok || !json.ok) throw new Error(json.error || 'Nie udało się pobrać filmów 321 Crypto.');
-      setChannel321(json);
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || `Nie udało się pobrać filmów kanału ${cfg.name}.`);
+      }
+      setChannelsData((prev) => ({ ...prev, [tabKey]: json }));
     } catch (err) {
-      setChannel321Error(err.message || 'Błąd ładowania recenzji 321 Crypto.');
+      setChannelsError((prev) => ({
+        ...prev,
+        [tabKey]: err.message || `Błąd ładowania recenzji kanału ${cfg.name}.`
+      }));
     } finally {
-      setChannel321Loading(false);
-    }
-  }, []);
-
-  const loadChannelEc = useCallback(async (force = false) => {
-    setChannelEcLoading(true);
-    setChannelEcError('');
-    try {
-      const res = await fetch(`/api/channel-ec${force ? '?force=1' : ''}`, {
-        method: force ? 'POST' : 'GET',
-        cache: 'no-store'
-      });
-      const json = await res.json();
-      if (!res.ok || !json.ok) throw new Error(json.error || 'Nie udało się pobrać filmów Encyklopedii Kryptowalut.');
-      setChannelEc(json);
-    } catch (err) {
-      setChannelEcError(err.message || 'Błąd ładowania recenzji Encyklopedii Kryptowalut.');
-    } finally {
-      setChannelEcLoading(false);
+      setChannelsLoading((prev) => ({ ...prev, [tabKey]: false }));
     }
   }, []);
 
@@ -689,6 +774,11 @@ export default function KryptoRadarApp() {
     dependencies: 'Zależności 3D',
     crypto321: '321 Crypto',
     ec: 'EC (Encyklopedia)',
+    itc: 'Into The Cryptoverse',
+    coinbureau: 'Coin Bureau',
+    altcoindaily: 'Altcoin Daily',
+    phil: 'Phil Konieczny',
+    glassnode: 'Glassnode On-Chain',
     alerts: 'Backtest i Alerty',
     exchanges: '5 legalnych giełd',
     top100: 'Ranking Top 100'
@@ -869,11 +959,8 @@ export default function KryptoRadarApp() {
         loadDivergenceScan(false);
       }
     }
-    if (activeTab === 'crypto321' && !channel321 && !channel321Loading) {
-      loadChannel321(false);
-    }
-    if (activeTab === 'ec' && !channelEc && !channelEcLoading) {
-      loadChannelEc(false);
+    if (YOUTUBE_TAB_CONFIG[activeTab] && !channelsData[activeTab] && !channelsLoading[activeTab]) {
+      loadYoutubeChannel(activeTab, false);
     }
   }, [
     activeTab,
@@ -885,12 +972,9 @@ export default function KryptoRadarApp() {
     divScanData,
     divScanLoading,
     loadDivergenceScan,
-    channel321,
-    channel321Loading,
-    loadChannel321,
-    channelEc,
-    channelEcLoading,
-    loadChannelEc
+    channelsData,
+    channelsLoading,
+    loadYoutubeChannel
   ]);
 
   const filteredRadarCoins = useMemo(() => {
@@ -1098,30 +1182,17 @@ export default function KryptoRadarApp() {
       drawRadar3D(detailRadarRef.current, detail.coin.scores);
     }
 
-    if (activeTab === 'crypto321' && channel321?.overviewSummary) {
-      const sc = channel321.overviewSummary.sentimentCounts || {};
+    if (YOUTUBE_TAB_CONFIG[activeTab] && channelsData[activeTab]?.overviewSummary) {
+      const summary = channelsData[activeTab].overviewSummary;
+      const sc = summary.sentimentCounts || {};
       drawDonut3D(
-        channel321DonutRef.current,
+        channelDonutRef.current,
         [
           { label: 'Szansa / Byczy', value: sc.bullish || 0, color: '#10B981' },
           { label: 'Analityczny / Cykle', value: sc.neutral || 0, color: '#3B82F6' },
           { label: 'Ostrzegawczy / Ryzyko', value: sc.cautious || 0, color: '#F59E0B' }
         ],
-        `${channel321.overviewSummary.totalVideos}`,
-        'odcinków'
-      );
-    }
-
-    if (activeTab === 'ec' && channelEc?.overviewSummary) {
-      const sc = channelEc.overviewSummary.sentimentCounts || {};
-      drawDonut3D(
-        channelEcDonutRef.current,
-        [
-          { label: 'Szansa / Byczy', value: sc.bullish || 0, color: '#10B981' },
-          { label: 'Analityczny / Eduk.', value: sc.neutral || 0, color: '#3B82F6' },
-          { label: 'Ostrzegawczy / Ryzyko', value: sc.cautious || 0, color: '#F59E0B' }
-        ],
-        `${channelEc.overviewSummary.totalVideos}`,
+        `${summary.totalVideos}`,
         'odcinków'
       );
     }
@@ -1169,8 +1240,7 @@ export default function KryptoRadarApp() {
     currentCoinDrawings,
     pendingPoints,
     handleCanvasPointClick,
-    channel321,
-    channelEc,
+    channelsData,
     lang
   ]);
 
@@ -1767,12 +1837,14 @@ export default function KryptoRadarApp() {
               </button>
             ))}
 
-            {/* Kompaktowe menu „Więcej” dla pozostałych 4 modułów — utrzymuje pasek w 1 czytelnym wierszu */}
+            {/* Kompaktowe menu „Więcej” (7 kanałów YouTube + Giełdy MiCA + Top 100) — utrzymuje pasek w 1 czytelnym wierszu */}
             <div className="nav-more-wrap">
               {(() => {
                 const secondaryTabs = [
-                  ['crypto321', '🎬 321 Crypto (20)', 'Recenzje 20 ostatnich filmów kanału 321 Crypto'],
-                  ['ec', '📚 EC Encyklopedia', 'Encyklopedia Kryptowalut — recenzje 20 filmów'],
+                  ...YOUTUBE_TAB_ORDER.map((k) => {
+                    const c = YOUTUBE_TAB_CONFIG[k];
+                    return [k, c.menuLabel, c.menuTip];
+                  }),
                   ['exchanges', '🏦 5 giełd MiCA', '5 legalnych giełd UE i portfel'],
                   ['top100', '🏆 Ranking Top 100', 'Pełny ranking 100 największych kryptowalut']
                 ];
@@ -1785,9 +1857,9 @@ export default function KryptoRadarApp() {
                       aria-expanded={moreMenuOpen}
                       aria-haspopup="menu"
                       onClick={() => setMoreMenuOpen((v) => !v)}
-                      title="Pozostałe podstrony: 321 Crypto, EC, 5 giełd MiCA, Ranking Top 100"
+                      title="Kanały YouTube (7), 5 giełd MiCA i Ranking Top 100"
                     >
-                      {activeSec ? `${TAB_LABELS[activeTab]} ▾` : 'Więcej ▾'}
+                      {activeSec ? `${TAB_LABELS[activeTab]} ▾` : 'Więcej (9) ▾'}
                     </button>
                     {moreMenuOpen && (
                       <div className="nav-more-menu" role="menu">
@@ -1967,11 +2039,11 @@ export default function KryptoRadarApp() {
               <div className="panel-head" style={{ marginBottom: 10 }}>
                 <div>
                   <h2 style={{ fontSize: 17.5, color: '#FFFFFF' }}>
-                    AI Zbiorczy KryptoRadar — synteza całej aplikacji (Top 100 MiCA + Makro + 321 Crypto + EC)
+                    AI Zbiorczy KryptoRadar — synteza całej aplikacji (Top 100 MiCA + Makro + 7 kanałów YouTube)
                   </h2>
                   <p className="panel-sub">
                     {collectiveAi
-                      ? `Łączy ${collectiveAi.sourcesCount.top100Coins} kryptowalut (${collectiveAi.sourcesCount.micaExchanges} giełd MiCA), dane makro S&P 500/DXY oraz ${collectiveAi.sourcesCount.videos321} filmów 321 Crypto i ${collectiveAi.sourcesCount.videosEc} filmów Encyklopedii Kryptowalut (EC).`
+                      ? `Łączy ${collectiveAi.sourcesCount.top100Coins} kryptowalut (${collectiveAi.sourcesCount.micaExchanges} giełd MiCA), dane makro S&P 500/DXY oraz ${collectiveAi.sourcesCount.totalVideos || (collectiveAi.sourcesCount.videos321 + collectiveAi.sourcesCount.videosEc)} filmów z ${collectiveAi.sourcesCount.channelsCount || 7} czołowych kanałów YouTube.`
                       : 'Ładowanie zbiorczej syntezy AI ze wszystkich modułów aplikacji…'}
                   </p>
                 </div>
@@ -2011,7 +2083,7 @@ export default function KryptoRadarApp() {
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <span className="panel-sub" style={{ fontSize: 11.2 }}>
-                        Wspólne wątki 321 Crypto + EC:
+                        Wspólne wątki (7 kanałów YT):
                       </span>
                       {(collectiveAi.sharedTopics || []).slice(0, 5).map((t) =>
                         t.coinId ? (
@@ -2030,20 +2102,24 @@ export default function KryptoRadarApp() {
                           </span>
                         )
                       )}
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => navigateTab('crypto321')}
-                      >
-                        321 Crypto (20) →
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => navigateTab('ec')}
-                      >
-                        EC Encyklopedia (20) →
-                      </button>
+                    </div>
+                    <div className="channel-quick-strip" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 9 }}>
+                      {YOUTUBE_TAB_ORDER.map((tabKey) => {
+                        const cfg = YOUTUBE_TAB_CONFIG[tabKey];
+                        const bd = (collectiveAi.channelBreakdown || []).find((b) => b.tabKey === tabKey);
+                        return (
+                          <button
+                            key={tabKey}
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ padding: '5px 9px', fontSize: 11.3 }}
+                            onClick={() => navigateTab(tabKey)}
+                            title={cfg.menuTip}
+                          >
+                            {cfg.icon} {cfg.shortLabel}{bd?.videosCount ? ` (${bd.videosCount})` : ''} →
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                   <div className="collective-ai-side">
@@ -4914,41 +4990,45 @@ export default function KryptoRadarApp() {
             WIDOKI 6 & 7: PODSTRONY „321 CRYPTO” ORAZ „EC” (ENCYKLOPEDIA KRYPTOWALUT)
             — PODSUMOWANIE ZBIORCZE I KRÓTKIE RECENZJE 20 OSTATNICH FILMÓW
             ============================================================ */}
-        {(activeTab === 'crypto321' || activeTab === 'ec') && (() => {
-          const isEc = activeTab === 'ec';
-          const chData = isEc ? channelEc : channel321;
-          const chLoading = isEc ? channelEcLoading : channel321Loading;
-          const chError = isEc ? channelEcError : channel321Error;
-          const chCat = isEc ? channelEcCategory : channel321Category;
-          const setChCat = isEc ? setChannelEcCategory : setChannel321Category;
-          const chQuery = isEc ? channelEcQuery : channel321Query;
-          const setChQuery = isEc ? setChannelEcQuery : setChannel321Query;
-          const chDonutRef = isEc ? channelEcDonutRef : channel321DonutRef;
-          const onRefresh = () => (isEc ? loadChannelEc(true) : loadChannel321(true));
-          const chTitle = isEc
-            ? 'Encyklopedia Kryptowalut (EC) — Recenzje i podsumowanie 20 ostatnich filmów'
-            : '321 Crypto — Recenzje i podsumowanie 20 ostatnich filmów';
-          const chHandle = isEc ? '@EncyklopediaKryptowalut' : '@321Crypto';
-          const chUrl = isEc ? 'https://www.youtube.com/@EncyklopediaKryptowalut' : 'https://www.youtube.com/@321Crypto';
-          const chPlaceholder = isEc
-            ? 'Szukaj wątku (np. DAC8, skarbówka, kwantowe, ETH, Binance, Fed)…'
-            : 'Szukaj wątku (np. Binance, S&P 500, Q1 2027, ENA, DCA)…';
+        {Boolean(YOUTUBE_TAB_CONFIG[activeTab]) && (() => {
+          const chCfg = YOUTUBE_TAB_CONFIG[activeTab];
+          const chData = channelsData[activeTab] || null;
+          const chLoading = Boolean(channelsLoading[activeTab]);
+          const chError = channelsError[activeTab] || '';
+          const chCat = channelsCategory[activeTab] || 'all';
+          const setChCat = (val) => setChannelsCategory((prev) => ({ ...prev, [activeTab]: val }));
+          const chQuery = channelsQuery[activeTab] || '';
+          const setChQuery = (val) => setChannelsQuery((prev) => ({ ...prev, [activeTab]: val }));
+          const chDonutRef = channelDonutRef;
+          const onRefresh = () => loadYoutubeChannel(activeTab, true);
+          const chTitle = chCfg.title;
+          const chHandle = chCfg.handle;
+          const chUrl = chCfg.url;
+          const chPlaceholder = chCfg.placeholder;
           const catButtons = chData
-            ? isEc
+            ? activeTab === 'ec' || activeTab === 'coinbureau' || activeTab === 'phil'
               ? [
                   ['all', `Wszystkie (${chData.videos.length})`],
-                  ['folia', `Podatki / Regulacje (${chData.overviewSummary.categoryCounts.folia || 0})`],
-                  ['psychologia', `Bezpieczeństwo / Kwantowe (${chData.overviewSummary.categoryCounts.psychologia || 0})`],
+                  ['folia', `Regulacje / Podatki (${chData.overviewSummary.categoryCounts.folia || 0})`],
+                  ['psychologia', `Bezpieczeństwo / Cykle (${chData.overviewSummary.categoryCounts.psychologia || 0})`],
                   ['makro', `Makro / Fed (${chData.overviewSummary.categoryCounts.makro || 0})`],
                   ['krypto', `BTC / ETH / Alty (${chData.overviewSummary.categoryCounts.krypto || 0})`]
+                ]
+              : activeTab === 'glassnode'
+              ? [
+                  ['all', `Wszystkie (${chData.videos.length})`],
+                  ['folia', `On-Chain / ETF (${chData.overviewSummary.categoryCounts.folia || 0})`],
+                  ['makro', `Makro / Płynność (${chData.overviewSummary.categoryCounts.makro || 0})`],
+                  ['krypto', `BTC / ETH / Rynek (${chData.overviewSummary.categoryCounts.krypto || 0})`],
+                  ['psychologia', `Cykle / Ryzyko (${chData.overviewSummary.categoryCounts.psychologia || 0})`]
                 ]
               : [
                   ['all', `Wszystkie (${chData.videos.length})`],
                   ['live', `LIVE (${chData.overviewSummary.categoryCounts.live || 0})`],
                   ['makro', `Makro / Fed (${chData.overviewSummary.categoryCounts.makro || 0})`],
-                  ['folia', `Folia / Ryzyka (${chData.overviewSummary.categoryCounts.folia || 0})`],
+                  ['folia', `Ryzyka / System (${chData.overviewSummary.categoryCounts.folia || 0})`],
                   ['krypto', `Krypto (${chData.overviewSummary.categoryCounts.krypto || 0})`],
-                  ['psychologia', `Psychologia (${chData.overviewSummary.categoryCounts.psychologia || 0})`]
+                  ['psychologia', `Cykle / Psychologia (${chData.overviewSummary.categoryCounts.psychologia || 0})`]
                 ]
             : [];
 
@@ -4959,8 +5039,29 @@ export default function KryptoRadarApp() {
                   ← Wróć do poprzedniego widoku
                 </button>
                 <span className="panel-sub">
-                  Automatyczny przegląd i krótkie raporty z 20 najnowszych odcinków kanału YouTube {isEc ? 'Encyklopedia Kryptowalut' : '321 Crypto'} ({chHandle})
+                  Automatyczny przegląd i krótkie raporty z 20 najnowszych odcinków kanału YouTube {chCfg.name} ({chHandle})
                 </span>
+              </div>
+
+              {/* Szybki przełącznik 7 monitorowanych podstron kanałów YouTube */}
+              <div className="channel-switcher-strip glass-header-strip" role="tablist" aria-label="Kanały YouTube">
+                {YOUTUBE_TAB_ORDER.map((tabKey) => {
+                  const item = YOUTUBE_TAB_CONFIG[tabKey];
+                  const active = tabKey === activeTab;
+                  return (
+                    <button
+                      key={tabKey}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      className={`btn btn-sm ${active ? 'btn-primary' : 'btn-secondary'}`}
+                      onClick={() => navigateTab(tabKey)}
+                      title={item.menuTip}
+                    >
+                      {item.icon} {item.shortLabel}
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="section-header glass-header-strip">
@@ -4999,7 +5100,7 @@ export default function KryptoRadarApp() {
               {chLoading && !chData && (
                 <article className="panel glass-slab" style={{ padding: 28, textAlign: 'center' }}>
                   <strong style={{ color: '#FFFFFF', fontSize: 15 }}>
-                    Pobieram 20 najnowszych filmów z kanału {isEc ? 'Encyklopedia Kryptowalut' : '321 Crypto'} i przygotowuję raporty…
+                    Pobieram 20 najnowszych filmów z kanału {chCfg.name} i przygotowuję raporty…
                   </strong>
                   <p className="panel-sub" style={{ marginTop: 6 }}>
                     Odczytywanie opisów, rozdziałów oraz syntezy AI (lokalnie Ollama llama3.1:8b / chmura Gemini 2.5 Flash).
@@ -5763,8 +5864,10 @@ export default function KryptoRadarApp() {
             </div>
             <div className="mobile-drawer-grid">
               {[
-                ['crypto321', '🎬 321 Crypto', '20 ostatnich filmów'],
-                ['ec', '📚 EC Encyklopedia', '20 filmów edukacyjnych'],
+                ...YOUTUBE_TAB_ORDER.map((k) => {
+                  const c = YOUTUBE_TAB_CONFIG[k];
+                  return [k, `${c.icon} ${c.shortLabel}`, c.focusTag];
+                }),
                 ['exchanges', '🏦 5 giełd MiCA', 'Legalne giełdy UE i portfel'],
                 ['top100', '🏆 Ranking Top 100', 'Pełna tabela kryptowalut']
               ].map(([key, title, sub]) => (
