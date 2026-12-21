@@ -160,7 +160,9 @@ function buildSculptureGeometry(graph, ecoGpu = false) {
 
         const paletteRoll = rand();
         let rgb = IRIDESCENT_COLORS[0];
-        if (cluster.id === 'momentum') {
+        if (cluster.id === 'macro') {
+          rgb = paletteRoll < 0.45 ? IRIDESCENT_COLORS[4] : paletteRoll < 0.76 ? IRIDESCENT_COLORS[0] : paletteRoll < 0.90 ? IRIDESCENT_COLORS[3] : IRIDESCENT_COLORS[5];
+        } else if (cluster.id === 'momentum') {
           rgb = paletteRoll < 0.44 ? IRIDESCENT_COLORS[0] : paletteRoll < 0.72 ? IRIDESCENT_COLORS[1] : paletteRoll < 0.88 ? IRIDESCENT_COLORS[3] : IRIDESCENT_COLORS[4];
         } else if (cluster.id === 'trend') {
           rgb = paletteRoll < 0.42 ? IRIDESCENT_COLORS[1] : paletteRoll < 0.75 ? IRIDESCENT_COLORS[0] : paletteRoll < 0.90 ? IRIDESCENT_COLORS[2] : IRIDESCENT_COLORS[5];
@@ -790,6 +792,7 @@ export default function DependencyNetwork3D({
           const score = (it) =>
             (it.node.id === selectedNodeId || it.node.id === hoveredNodeId ? 1000 : 0) +
             (activeLoopSet.has(it.node.id) ? 500 : 0) +
+            (it.node.cluster === 'macro' ? 320 : 0) +
             (it.node.aiRole === 'hub' ? 220 : it.node.aiRole === 'independent' ? 180 : 0) +
             it.node.predictiveImpact;
           return score(b) - score(a);

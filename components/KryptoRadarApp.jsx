@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import ParallaxStage from './ParallaxStage';
 import DependenciesPage from './DependenciesPage';
+import { applyGlobalLanguageDom } from '@/lib/i18nEngine';
 import {
   drawOpportunityScatter3D,
   drawMarketCap3DChart,
@@ -18,8 +19,6 @@ import {
   drawAccuracyTrend3D,
   drawSp500VsBtc3D,
   drawCycleWave3D,
-  drawAcceleration3D,
-  computeMotionKinematics,
   QUICK_PAD,
   DETAIL_PAD,
   makeSparklinePoints,
@@ -146,7 +145,7 @@ export default function KryptoRadarApp() {
 
   // Rozciąganie wykresów RSI, MACD, Średnich kroczących i Oscylatora Cykli (domyślnie rozciągnięte 280px, aby linie nigdy się nie zlewały)
   const [indicatorScale, setIndicatorScale] = useState('tall'); // 'normal' (220px) | 'tall' (280px) | 'max' (360px)
-  const [expandedInd, setExpandedInd] = useState({ rsi: false, macd: false, ma: false, accel: false, cycle: false });
+  const [expandedInd, setExpandedInd] = useState({ rsi: false, macd: false, ma: false, cycle: false });
 
   // Autonomiczny lokalny model AI, samouczenie i dzienne raporty e-mail (próg 80%, 3 dni z rzędu)
   const [aiStatus, setAiStatus] = useState(null);
@@ -177,6 +176,52 @@ export default function KryptoRadarApp() {
   const [loginAlertsEnabled, setLoginAlertsEnabled] = useState(true);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [lang, setLang] = useState('pl'); // 'pl' | 'en'
+  const [theme, setTheme] = useState('dark'); // 'dark' | 'light'
+
+  // Odczyt i synchronizacja języka (PL / EN) oraz motywu (Ciemny / Jasny)
+  useEffect(() => {
+    try {
+      const savedTheme = window.localStorage.getItem('kr_theme');
+      if (savedTheme === 'light' || savedTheme === 'dark') {
+        setTheme(savedTheme);
+        document.documentElement.setAttribute('data-theme', savedTheme);
+      }
+      const savedLang = window.localStorage.getItem('kr_lang');
+      if (savedLang === 'en' || savedLang === 'pl') {
+        setLang(savedLang);
+        applyGlobalLanguageDom(savedLang);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const toggleLanguage = useCallback(() => {
+    setLang((prev) => {
+      const next = prev === 'pl' ? 'en' : 'pl';
+      try {
+        window.localStorage.setItem('kr_lang', next);
+      } catch {
+        // ignore
+      }
+      applyGlobalLanguageDom(next);
+      return next;
+    });
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      try {
+        window.localStorage.setItem('kr_theme', next);
+      } catch {
+        // ignore
+      }
+      document.documentElement.setAttribute('data-theme', next);
+      return next;
+    });
+  }, []);
 
   const [divScanData, setDivScanData] = useState(null);
   const [divScanLoading, setDivScanLoading] = useState(false);
@@ -218,7 +263,6 @@ export default function KryptoRadarApp() {
   const quickRsiRef = useRef(null);
   const quickMacdRef = useRef(null);
   const quickMaRef = useRef(null);
-  const quickAccelRef = useRef(null);
   const newsDonutRef = useRef(null);
 
   const detailStageRef = useRef(null);
@@ -228,7 +272,6 @@ export default function KryptoRadarApp() {
   const detailRsiRef = useRef(null);
   const detailMacdRef = useRef(null);
   const detailMaRef = useRef(null);
-  const detailAccelRef = useRef(null);
   const detailCycleRef = useRef(null);
   const detailWavesRef = useRef(null);
   const detailRadarRef = useRef(null);
@@ -992,7 +1035,6 @@ export default function KryptoRadarApp() {
           drawRsi3D(quickRsiRef.current, mi.rsi, sharedOpts);
           drawMacd3D(quickMacdRef.current, mi.macd, mi.signal, mi.histogram, sharedOpts);
           drawMovingAverages3D(quickMaRef.current, mi.prices, mi.ema9, mi.ema21, mi.ema50, sharedOpts);
-          drawAcceleration3D(quickAccelRef.current, mi.prices, sharedOpts);
         }
       }
       const sum = overview.marketPulse.newsSummary;
@@ -1049,7 +1091,6 @@ export default function KryptoRadarApp() {
       drawRsi3D(detailRsiRef.current, ind.rsi, sharedDetailOpts);
       drawMacd3D(detailMacdRef.current, ind.macd, ind.signal, ind.histogram, sharedDetailOpts);
       drawMovingAverages3D(detailMaRef.current, ind.prices, ind.ema9, ind.ema21, ind.ema50, sharedDetailOpts);
-      drawAcceleration3D(detailAccelRef.current, ind.prices, sharedDetailOpts);
       if (showCycleWave && ind.cycleWave) {
         drawCycleWave3D(detailCycleRef.current, ind.cycleWave, sharedDetailOpts);
       }
@@ -1114,8 +1155,6 @@ export default function KryptoRadarApp() {
     scatterZoom,
     scatterFocusZone,
     scatterHighlight,
-    detailHoverIdx,
-    quickHoverIdx,
     indicatorScale,
     expandedInd,
     showDivergences,
@@ -1132,6 +1171,91 @@ export default function KryptoRadarApp() {
     handleCanvasPointClick,
     channel321,
     channelEc
+  ]);
+
+  // Izolowane odświeżanie wyłącznie celownika (zero przerysowań ciężkich wykresów 3D podczas ruchu myszą!)
+  useEffect(() => {
+    if (activeTab !== 'radar' || !selectedCoin) return;
+    const histLen = selectedCoin.sparkline?.length || 42;
+    const quickTotalSlots = histLen + 10;
+    drawQuickForecast3D(quickCanvasRef.current, selectedCoin, quickHoverIdx, setQuickHoverIdx);
+    const mi = selectedCoin.technical?.miniIndicators;
+    if (mi) {
+      const sharedOpts = {
+        padLeft: QUICK_PAD.left,
+        padRight: QUICK_PAD.right,
+        totalSlots: quickTotalSlots,
+        hoverIdx: quickHoverIdx,
+        onHoverIdx: setQuickHoverIdx
+      };
+      drawRsi3D(quickRsiRef.current, mi.rsi, sharedOpts);
+      drawMacd3D(quickMacdRef.current, mi.macd, mi.signal, mi.histogram, sharedOpts);
+      drawMovingAverages3D(quickMaRef.current, mi.prices, mi.ema9, mi.ema21, mi.ema50, sharedOpts);
+    }
+  }, [quickHoverIdx, activeTab, selectedCoin]);
+
+  useEffect(() => {
+    if (activeTab !== 'detail' || !detail) return;
+    const candlesLen = detail.candles?.length || 0;
+    const forecastLen = Math.min(10, detail.forecast?.length || 0);
+    const totalSlots = candlesLen + forecastLen;
+    drawPriceProfile3DChart(
+      detailPriceRef.current,
+      null,
+      detailTipRef.current,
+      detail,
+      chartStyle,
+      detailHoverIdx,
+      setDetailHoverIdx,
+      {
+        showDivergences,
+        showFibOverlay,
+        scaleMode,
+        showParabolicSar,
+        showSupplyDemand,
+        showAutoTrendFib,
+        showAutoElliott,
+        activeTool,
+        userDrawings: currentCoinDrawings,
+        pendingPoints,
+        onCanvasPointClick: handleCanvasPointClick
+      }
+    );
+    const ind = detail.indicators || {};
+    const sharedDetailOpts = {
+      padLeft: DETAIL_PAD.left,
+      padRight: DETAIL_PAD.right,
+      totalSlots,
+      hoverIdx: detailHoverIdx,
+      onHoverIdx: setDetailHoverIdx,
+      divergences: showDivergences ? (detail.divergences || []) : [],
+      candles: detail.candles || [],
+      forecast: (detail.forecast || []).slice(0, forecastLen),
+      interval: detail.interval
+    };
+    drawRsi3D(detailRsiRef.current, ind.rsi, sharedDetailOpts);
+    drawMacd3D(detailMacdRef.current, ind.macd, ind.signal, ind.histogram, sharedDetailOpts);
+    drawMovingAverages3D(detailMaRef.current, ind.prices, ind.ema9, ind.ema21, ind.ema50, sharedDetailOpts);
+    if (showCycleWave && ind.cycleWave) {
+      drawCycleWave3D(detailCycleRef.current, ind.cycleWave, sharedDetailOpts);
+    }
+  }, [
+    detailHoverIdx,
+    activeTab,
+    detail,
+    chartStyle,
+    showDivergences,
+    showFibOverlay,
+    scaleMode,
+    showParabolicSar,
+    showSupplyDemand,
+    showAutoTrendFib,
+    showAutoElliott,
+    showCycleWave,
+    activeTool,
+    currentCoinDrawings,
+    pendingPoints,
+    handleCanvasPointClick
   ]);
 
   useEffect(() => {
@@ -1165,12 +1289,10 @@ export default function KryptoRadarApp() {
         detailRsiRef.current,
         detailMacdRef.current,
         detailMaRef.current,
-        detailAccelRef.current,
         quickCanvasRef.current,
         quickRsiRef.current,
         quickMacdRef.current,
-        quickMaRef.current,
-        quickAccelRef.current
+        quickMaRef.current
       ].forEach((el) => {
         if (el) ro.observe(el);
       });
@@ -1691,17 +1813,54 @@ export default function KryptoRadarApp() {
             </div>
           </nav>
 
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm mobile-menu-trigger"
-            onClick={() => setMobileDrawerOpen(true)}
-            aria-label="Otwórz pełne menu aplikacji"
-          >
-            ☰ Menu
-          </button>
+          <div className="mobile-header-quick">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm kr-switch-pill"
+              onClick={toggleLanguage}
+              title={lang === 'pl' ? 'Switch entire app to English (EN)' : 'Przełącz całą aplikację na język polski (PL)'}
+            >
+              {lang === 'pl' ? 'EN' : 'PL'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm kr-switch-pill"
+              onClick={toggleTheme}
+              title={theme === 'dark' ? 'Przełącz na motyw jasny' : 'Przełącz na motyw ciemny'}
+              aria-label={theme === 'dark' ? 'Motyw jasny' : 'Motyw ciemny'}
+            >
+              {theme === 'dark' ? '☀' : '🌙'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm mobile-menu-trigger"
+              onClick={() => setMobileDrawerOpen(true)}
+              aria-label="Otwórz pełne menu aplikacji"
+            >
+              ☰ Menu
+            </button>
+          </div>
 
           <div className="topbar-actions">
             <span className="status-pill">{statusText}</span>
+            <button
+              type="button"
+              className={`btn btn-sm kr-switch-pill ${lang === 'en' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={toggleLanguage}
+              title={lang === 'pl' ? 'Switch entire application to English (1 click)' : 'Przełącz całą aplikację na język polski (1 kliknięcie)'}
+              aria-label="Przełącznik języka PL / EN"
+            >
+              {lang === 'pl' ? '🇬🇧 EN' : '🇵🇱 PL'}
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm kr-switch-pill ${theme === 'light' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={toggleTheme}
+              title={theme === 'dark' ? 'Włącz jasną kompozycję barw (Light Mode)' : 'Włącz ciemną kompozycję barw (Dark Mode)'}
+              aria-label="Przełącznik motywu Jasny / Ciemny"
+            >
+              {theme === 'dark' ? '☀ Jasny' : '🌙 Ciemny'}
+            </button>
             {authSession.authenticated && authSession.user ? (
               <div className="auth-user-pill">
                 <button
@@ -2883,43 +3042,6 @@ export default function KryptoRadarApp() {
                           <canvas ref={quickMaRef} />
                         </div>
                       </div>
-
-                      {(() => {
-                        const kin = computeMotionKinematics(selectedCoin.technical.miniIndicators.prices);
-                        const idx =
-                          quickHoverIdx != null && quickHoverIdx < kin.accel.length
-                            ? quickHoverIdx
-                            : kin.accel.length - 1;
-                        const vVal = kin.velocity[idx] ?? 0;
-                        const aVal = kin.accel[idx] ?? 0;
-                        const ph = kin.phases[idx] || kin.last;
-                        return (
-                          <div className="ind-strip">
-                            <div className="ind-strip-head">
-                              <span className="ind-strip-title">
-                                4. Przyspieszenie i Spowolnienie Ruchu (v / a = dv/dt)
-                                <strong className={`mono ${statusClass(ph.status)}`}>
-                                  {aVal >= 0 ? '+' : ''}
-                                  {aVal.toFixed(2)}%
-                                </strong>
-                              </span>
-                              <span className="ind-strip-meta">
-                                {ph.phaseLabel} · prędkość v: {vVal >= 0 ? '+' : ''}{vVal.toFixed(2)}%/okr.
-                                <button
-                                  type="button"
-                                  className={`ind-stretch-btn ${expandedInd.accel ? 'active' : ''}`}
-                                  onClick={() => setExpandedInd((p) => ({ ...p, accel: !p.accel }))}
-                                >
-                                  {expandedInd.accel ? 'Zwiń' : '⇕ Rozciągnij'}
-                                </button>
-                              </span>
-                            </div>
-                            <div className={getIndWrapClass('accel', false)}>
-                              <canvas ref={quickAccelRef} />
-                            </div>
-                          </div>
-                        );
-                      })()}
                     </div>
                   )}
                 </div>
@@ -3516,48 +3638,11 @@ export default function KryptoRadarApp() {
                               </div>
                             </div>
 
-                            {(() => {
-                              const kin = computeMotionKinematics(detail.indicators.prices);
-                              const idx =
-                                detailHoverIdx != null && detailHoverIdx < kin.accel.length
-                                  ? detailHoverIdx
-                                  : kin.accel.length - 1;
-                              const vVal = kin.velocity[idx] ?? 0;
-                              const aVal = kin.accel[idx] ?? 0;
-                              const ph = kin.phases[idx] || kin.last;
-                              return (
-                                <div className="ind-strip">
-                                  <div className="ind-strip-head">
-                                    <span className="ind-strip-title">
-                                      4. Przyspieszenie i Spowolnienie Ruchu (Prędkość v + Akceleracja a = dv/dt)
-                                      <strong className={`mono ${statusClass(ph.status)}`}>
-                                        {aVal >= 0 ? '+' : ''}
-                                        {aVal.toFixed(2)}%/okr.²
-                                      </strong>
-                                    </span>
-                                    <span className="ind-strip-meta">
-                                      {ph.phaseLabel} · prędkość v: {vVal >= 0 ? '+' : ''}{vVal.toFixed(2)}%/okr. · romby = punkty zmiany przyspieszenia
-                                      <button
-                                        type="button"
-                                        className={`ind-stretch-btn ${expandedInd.accel ? 'active' : ''}`}
-                                        onClick={() => setExpandedInd((p) => ({ ...p, accel: !p.accel }))}
-                                      >
-                                        {expandedInd.accel ? 'Zwiń' : '⇕ Rozciągnij'}
-                                      </button>
-                                    </span>
-                                  </div>
-                                  <div className={getIndWrapClass('accel', false)}>
-                                    <canvas ref={detailAccelRef} />
-                                  </div>
-                                </div>
-                              );
-                            })()}
-
                             {showCycleWave && detail.indicators?.cycleWave && (
                               <div className="ind-strip">
                                 <div className="ind-strip-head">
                                   <span className="ind-strip-title">
-                                    5. Oscylator Cykli (Cycle Wave — strefy 20 / 50 / 80, jak w 321 Crypto 2:28)
+                                    4. Oscylator Cykli (Cycle Wave — strefy 20 / 50 / 80, jak w 321 Crypto 2:28)
                                     <strong className="mono text-accent">
                                       {(() => {
                                         const arr = detail.indicators.cycleWave;
@@ -5696,6 +5781,20 @@ export default function KryptoRadarApp() {
               ))}
             </div>
             <div className="mobile-drawer-actions">
+              <button
+                type="button"
+                className={`btn btn-sm ${lang === 'en' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={toggleLanguage}
+              >
+                {lang === 'pl' ? '🇬🇧 English (EN)' : '🇵🇱 Polski (PL)'}
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${theme === 'light' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={toggleTheme}
+              >
+                {theme === 'dark' ? '☀ Motyw Jasny' : '🌙 Motyw Ciemny'}
+              </button>
               <button
                 type="button"
                 className={`btn btn-sm ${autoRefresh ? 'btn-primary' : 'btn-secondary'}`}

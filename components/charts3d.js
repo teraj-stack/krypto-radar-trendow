@@ -846,22 +846,33 @@ export function drawQuickForecast3D(canvas, coin, hoverIdx = null, onHoverIdx = 
   }
 
   if (onHoverIdx) {
+    let lastEmit = hoverIdx ?? null;
+    let rafHover = 0;
+    const emit = (next) => {
+      if (next === lastEmit) return;
+      lastEmit = next;
+      onHoverIdx(next);
+    };
     const updateIdxAtX = (clientX) => {
-      const rect = canvas.getBoundingClientRect();
-      const mx = clientX - rect.left;
-      if (mx < pad.left || mx > pad.left + pw) return onHoverIdx(null);
-      const idx = Math.floor(((mx - pad.left) / pw) * totalSlots);
-      onHoverIdx(idx >= 0 && idx < hist.length ? idx : null);
+      if (rafHover) return;
+      rafHover = requestAnimationFrame(() => {
+        rafHover = 0;
+        const rect = canvas.getBoundingClientRect();
+        const mx = clientX - rect.left;
+        if (mx < pad.left || mx > pad.left + pw) return emit(null);
+        const idx = Math.floor(((mx - pad.left) / pw) * totalSlots);
+        emit(idx >= 0 && idx < hist.length ? idx : null);
+      });
     };
     canvas.onmousemove = (e) => updateIdxAtX(e.clientX);
-    canvas.onmouseleave = () => onHoverIdx(null);
+    canvas.onmouseleave = () => emit(null);
     canvas.ontouchstart = (e) => {
       if (e.touches?.[0]) updateIdxAtX(e.touches[0].clientX);
     };
     canvas.ontouchmove = (e) => {
       if (e.touches?.[0]) updateIdxAtX(e.touches[0].clientX);
     };
-    canvas.ontouchend = () => onHoverIdx(null);
+    canvas.ontouchend = () => emit(null);
   }
 }
 
@@ -1713,51 +1724,64 @@ export function drawPriceProfile3DChart(
     }
   }
 
-  // Interaktywny tooltip + synchronizacja celownika z RSI, MACD i Średnimi kroczącymi
+  // Interaktywny tooltip + deduplikowana synchronizacja celownika z RSI, MACD i Średnimi kroczącymi (zero lagów!)
+  let lastPriceHover = hoverIdx ?? null;
+  const emitPriceHover = (next) => {
+    if (!onHoverIdx || next === lastPriceHover) return;
+    lastPriceHover = next;
+    onHoverIdx(next);
+  };
+  let priceHoverRaf = 0;
   priceCanvas.onmousemove = (e) => {
-    const rect = priceCanvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-    if (mx < pad.left || mx > pad.left + pw) {
-      if (tooltipEl) tooltipEl.classList.add('hidden');
-      if (onHoverIdx) onHoverIdx(null);
-      return;
-    }
-    const idx = Math.max(0, Math.min(totalSlots - 1, Math.floor(((mx - pad.left) / pw) * totalSlots)));
-    if (onHoverIdx) onHoverIdx(idx);
-    if (!tooltipEl) return;
-    if (idx < candles.length) {
-      const c = candles[idx];
-      const rangePct = c.l > 0 ? (((c.h - c.l) / c.l) * 100).toFixed(2) : '0.00';
-      const rsiVal = detail.indicators?.rsi?.[idx];
-      const macdH = detail.indicators?.histogram?.[idx];
-      const periodTitle = isDaily
-        ? 'Doba'
-        : detail.interval === '15m'
-        ? 'Świeca 15m'
-        : detail.interval === '4h'
-        ? 'Świeca 4H'
-        : 'Godzina';
-      tooltipEl.innerHTML = `
-        <strong>${periodTitle}: ${fmtDateLabel(c.t, detail.interval)}</strong>
-        MAX ${isDaily ? 'doby' : 'okresu'}: <b style="color:#34D399">${fmtPrice(c.h)}</b><br/>
-        MIN ${isDaily ? 'doby' : 'okresu'}: <b style="color:#F87171">${fmtPrice(c.l)}</b><br/>
-        Amplituda ${isDaily ? 'dobowa' : 'okresu'}: <b style="color:#60A5FA">+${rangePct}%</b><br/>
-        Zamknięcie: <b>${fmtPrice(c.c)}</b> · Średnia EMA 21: <b style="color:#FBBF24">${fmtPrice(ema21[idx])}</b><br/>
-        RSI (14): <b>${rsiVal != null ? rsiVal.toFixed(1) : '—'}</b> · MACD hist: <b>${macdH != null ? macdH.toFixed(4) : '—'}</b>
-      `;
-    } else {
-      const f = usedForecast[idx - candles.length];
-      tooltipEl.innerHTML = `
-        <strong>Prognoza 3D · ${fmtDateLabel(f.t, detail.interval)}</strong>
-        Górna amplituda: <b style="color:#34D399">${fmtPrice(f.upper)}</b><br/>
-        Ścieżka bazowa: <b>${fmtPrice(f.base)}</b><br/>
-        Bufor dolny: ${fmtPrice(f.lower)}
-      `;
-    }
-    tooltipEl.classList.remove('hidden');
-    tooltipEl.style.left = `${Math.min(rect.width - 245, Math.max(10, mx + 14))}px`;
-    tooltipEl.style.top = `${Math.min(rect.height - 140, Math.max(10, my - 12))}px`;
+    const clientX = e.clientX;
+    const clientY = e.clientY;
+    if (priceHoverRaf) return;
+    priceHoverRaf = requestAnimationFrame(() => {
+      priceHoverRaf = 0;
+      const rect = priceCanvas.getBoundingClientRect();
+      const mx = clientX - rect.left;
+      const my = clientY - rect.top;
+      if (mx < pad.left || mx > pad.left + pw) {
+        if (tooltipEl) tooltipEl.classList.add('hidden');
+        emitPriceHover(null);
+        return;
+      }
+      const idx = Math.max(0, Math.min(totalSlots - 1, Math.floor(((mx - pad.left) / pw) * totalSlots)));
+      emitPriceHover(idx);
+      if (!tooltipEl) return;
+      if (idx < candles.length) {
+        const c = candles[idx];
+        const rangePct = c.l > 0 ? (((c.h - c.l) / c.l) * 100).toFixed(2) : '0.00';
+        const rsiVal = detail.indicators?.rsi?.[idx];
+        const macdH = detail.indicators?.histogram?.[idx];
+        const periodTitle = isDaily
+          ? 'Doba'
+          : detail.interval === '15m'
+          ? 'Świeca 15m'
+          : detail.interval === '4h'
+          ? 'Świeca 4H'
+          : 'Godzina';
+        tooltipEl.innerHTML = `
+          <strong>${periodTitle}: ${fmtDateLabel(c.t, detail.interval)}</strong>
+          MAX ${isDaily ? 'doby' : 'okresu'}: <b style="color:#34D399">${fmtPrice(c.h)}</b><br/>
+          MIN ${isDaily ? 'doby' : 'okresu'}: <b style="color:#F87171">${fmtPrice(c.l)}</b><br/>
+          Amplituda ${isDaily ? 'dobowa' : 'okresu'}: <b style="color:#60A5FA">+${rangePct}%</b><br/>
+          Zamknięcie: <b>${fmtPrice(c.c)}</b> · Średnia EMA 21: <b style="color:#FBBF24">${fmtPrice(ema21[idx])}</b><br/>
+          RSI (14): <b>${rsiVal != null ? rsiVal.toFixed(1) : '—'}</b> · MACD hist: <b>${macdH != null ? macdH.toFixed(4) : '—'}</b>
+        `;
+      } else {
+        const f = usedForecast[idx - candles.length];
+        tooltipEl.innerHTML = `
+          <strong>Prognoza 3D · ${fmtDateLabel(f.t, detail.interval)}</strong>
+          Górna amplituda: <b style="color:#34D399">${fmtPrice(f.upper)}</b><br/>
+          Ścieżka bazowa: <b>${fmtPrice(f.base)}</b><br/>
+          Bufor dolny: ${fmtPrice(f.lower)}
+        `;
+      }
+      tooltipEl.classList.remove('hidden');
+      tooltipEl.style.left = `${Math.min(rect.width - 245, Math.max(10, mx + 14))}px`;
+      tooltipEl.style.top = `${Math.min(rect.height - 140, Math.max(10, my - 12))}px`;
+    });
   };
   priceCanvas.style.cursor = cfg.activeTool && cfg.activeTool !== 'cursor' ? 'crosshair' : 'default';
   priceCanvas.onclick = (e) => {
@@ -1772,7 +1796,7 @@ export function drawPriceProfile3DChart(
   };
   priceCanvas.onmouseleave = () => {
     if (tooltipEl) tooltipEl.classList.add('hidden');
-    if (onHoverIdx) onHoverIdx(null);
+    emitPriceHover(null);
   };
   priceCanvas.ontouchstart = (e) => {
     if (!e.touches?.[0] || !onHoverIdx) return;
@@ -1780,7 +1804,7 @@ export function drawPriceProfile3DChart(
     const mx = e.touches[0].clientX - rect.left;
     if (mx < pad.left || mx > pad.left + pw) return;
     const idx = Math.max(0, Math.min(totalSlots - 1, Math.floor(((mx - pad.left) / pw) * totalSlots)));
-    onHoverIdx(idx);
+    emitPriceHover(idx);
   };
   priceCanvas.ontouchmove = (e) => {
     if (!e.touches?.[0] || !onHoverIdx) return;
@@ -1788,7 +1812,7 @@ export function drawPriceProfile3DChart(
     const mx = e.touches[0].clientX - rect.left;
     if (mx < pad.left || mx > pad.left + pw) return;
     const idx = Math.max(0, Math.min(totalSlots - 1, Math.floor(((mx - pad.left) / pw) * totalSlots)));
-    onHoverIdx(idx);
+    emitPriceHover(idx);
   };
   priceCanvas.ontouchend = () => {
     if (tooltipEl) tooltipEl.classList.add('hidden');
@@ -2133,22 +2157,33 @@ function drawAlignedGuides(ctx, pad, pw, ph, historyLen, totalSlots, hoverIdx, t
 
 function attachAlignedHover(canvas, pad, pw, totalSlots, maxIdx, onHoverIdx) {
   if (!onHoverIdx) return;
+  let lastEmit = undefined;
+  let rafId = 0;
+  const emit = (next) => {
+    if (next === lastEmit) return;
+    lastEmit = next;
+    onHoverIdx(next);
+  };
   const updateFromClientX = (clientX) => {
-    const rect = canvas.getBoundingClientRect();
-    const mx = clientX - rect.left;
-    if (mx < pad.left || mx > pad.left + pw) return onHoverIdx(null);
-    const idx = Math.floor(((mx - pad.left) / pw) * totalSlots);
-    onHoverIdx(idx >= 0 && idx < maxIdx ? idx : null);
+    if (rafId) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      const rect = canvas.getBoundingClientRect();
+      const mx = clientX - rect.left;
+      if (mx < pad.left || mx > pad.left + pw) return emit(null);
+      const idx = Math.floor(((mx - pad.left) / pw) * totalSlots);
+      emit(idx >= 0 && idx < maxIdx ? idx : null);
+    });
   };
   canvas.onmousemove = (e) => updateFromClientX(e.clientX);
-  canvas.onmouseleave = () => onHoverIdx(null);
+  canvas.onmouseleave = () => emit(null);
   canvas.ontouchstart = (e) => {
     if (e.touches?.[0]) updateFromClientX(e.touches[0].clientX);
   };
   canvas.ontouchmove = (e) => {
     if (e.touches?.[0]) updateFromClientX(e.touches[0].clientX);
   };
-  canvas.ontouchend = () => onHoverIdx(null);
+  canvas.ontouchend = () => emit(null);
 }
 
 export function drawRsi3D(canvas, rsiArr, opts = {}) {

@@ -261,9 +261,10 @@ export default function DependenciesPage({ onBack, onAiWeightsApplied }) {
                   onClick={() => {
                     setScopeCluster('all');
                     setActiveLoopId(null);
+                    setActiveBridgeId(null);
                   }}
                 >
-                  Pełny zbiór (4 klastry · 24 cechy)
+                  Pełny zbiór ({graph.clusters?.length || 5} klastrów · {graph.totalFeatures} cech)
                 </button>
                 {graph.clusters.map((cl) => (
                   <button
@@ -370,6 +371,49 @@ export default function DependenciesPage({ onBack, onAiWeightsApplied }) {
             </div>
           </article>
 
+          {/* Pasek 4 globalnych aktywów makro wpiętych na żywo do wykresu 3D: S&P 500, Złoto, Bitcoin, Dolar (DXY) */}
+          {Array.isArray(graph.macroAssets) && graph.macroAssets.length > 0 && (
+            <div className="dep-kpi-grid" style={{ marginBottom: 16 }}>
+              {graph.macroAssets.map((ma) => {
+                const isSel = selectedNode?.id === ma.id;
+                const priceTxt =
+                  ma.price != null
+                    ? ma.id === 'macroBtc' || ma.id === 'macroGold'
+                      ? `$${Number(ma.price).toLocaleString('pl-PL', { maximumFractionDigits: 2 })}`
+                      : Number(ma.price).toLocaleString('pl-PL', { maximumFractionDigits: 2 })
+                    : '—';
+                return (
+                  <button
+                    key={ma.id}
+                    type="button"
+                    className={`panel glass-slab dep-kpi-card dep-macro-btn ${isSel ? 'is-macro-selected' : ''}`}
+                    onClick={() => {
+                      setScopeCluster('all');
+                      setActiveLoopId(null);
+                      setActiveBridgeId(null);
+                      setSelectedNodeId(ma.id);
+                    }}
+                    title={`Kliknij, aby podświetlić ${ma.name} na wykresie 3D i sprawdzić korelacje`}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                      <span className="pulse-label">{ma.name}</span>
+                      <span className="badge mono">{ma.ticker}</span>
+                    </div>
+                    <strong className="pulse-value" style={{ fontSize: 20, color: '#FDE68A' }}>
+                      {priceTxt}
+                    </strong>
+                    <span className="pulse-hint mono">
+                      1d: <b className={(ma.change1dPct ?? 0) >= 0 ? 'text-up' : 'text-down'}>{ma.change1dPct != null ? `${ma.change1dPct >= 0 ? '+' : ''}${ma.change1dPct}%` : '—'}</b>
+                      {' · '}
+                      5d: <b className={(ma.change5dPct ?? 0) >= 0 ? 'text-up' : 'text-down'}>{ma.change5dPct != null ? `${ma.change5dPct >= 0 ? '+' : ''}${ma.change5dPct}%` : '—'}</b>
+                      {ma.corrToBtc != null && ma.id !== 'macroBtc' ? ` · r(BTC) ${ma.corrToBtc >= 0 ? '+' : ''}${ma.corrToBtc}` : ''}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {/* Główna scena: Przestrzenna rzeźba 3D (lewo) + Inspektor węzła i pętli (prawo) */}
           <div className="dep-main-grid">
             <article className="panel glass-slab dep-canvas-card">
@@ -377,7 +421,7 @@ export default function DependenciesPage({ onBack, onAiWeightsApplied }) {
                 <div>
                   <h2>
                     {scopeCluster === 'all'
-                      ? 'Przestrzenny wykres zależności 3D — 4 klastry i wiązki wpływu'
+                      ? 'Przestrzenny wykres zależności 3D — 5 klastrów (z S&P 500, Złotem, BTC i Dolarem)'
                       : `Zależności wsobne 3D — ${graph.clusters.find((c) => c.id === scopeCluster)?.name || ''}`}
                   </h2>
                   <p className="panel-sub">

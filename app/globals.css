@@ -39,11 +39,10 @@ html, body {
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
 }
 
 /* ==========================================================================
-   CZARNA SCENA TŁA Z WYRAŹNYM DESENIEM 3D, GRĄ ŚWIATŁA I PARALAKSĄ
+   CZARNA SCENA TŁA Z WYRAŹNYM DESENIEM 3D, GRĄ ŚWIATŁA I PARABOLICZNĄ PARALAKSĄ GPU
    ========================================================================== */
 .parallax-stage {
   position: fixed;
@@ -52,31 +51,47 @@ html, body {
   background: #020305;
   pointer-events: none;
   overflow: hidden;
+  contain: strict;
 }
 
-.parallax-canvas {
+/* Warstwa 1 (daleka siatka ukośnych reliefów — 100% GPU translate3d, 0 przerysowań CPU) */
+.parallax-layer-far {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  display: block;
+  left: 0;
+  right: 0;
+  top: -192px;
+  bottom: -192px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Cpath d='M0 0L96 96M96 0L0 96' stroke='rgba(148,163,184,0.085)' stroke-width='1' fill='none'/%3E%3C/svg%3E");
+  background-size: 96px 96px;
+  will-change: transform;
+}
+
+/* Warstwa 2 (wyraźny fasetowy deseń 3D izometrycznych rombów — wypalony raz, 120 FPS GPU) */
+.parallax-layer-facets {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -144px;
+  bottom: -144px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='84' height='144' viewBox='0 0 84 144'%3E%3Cg fill='none'%3E%3Cpolygon points='42,4 79,36 42,42 5,36' fill='rgba(76,128,198,0.085)'/%3E%3Cpolygon points='79,36 42,68 42,42' fill='rgba(0,0,0,0.42)'/%3E%3Cpolygon points='42,4 79,36 42,68 5,36' stroke='rgba(130,178,236,0.24)' stroke-width='1'/%3E%3Ccircle cx='42' cy='4' r='1.35' fill='rgba(191,219,254,0.45)'/%3E%3Cpolygon points='0,76 37,108 0,114 -37,108' fill='rgba(46,160,136,0.075)'/%3E%3Cpolygon points='84,76 121,108 84,114 47,108' fill='rgba(46,160,136,0.075)'/%3E%3Cpolygon points='0,76 37,108 0,140 -37,108' stroke='rgba(96,195,180,0.22)' stroke-width='1'/%3E%3Cpolygon points='84,76 121,108 84,140 47,108' stroke='rgba(96,195,180,0.22)' stroke-width='1'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 84px 144px;
+  will-change: transform;
 }
 
 .parallax-light-layer {
   position: absolute;
-  inset: -20%;
+  inset: -24% -16%;
   background:
-    radial-gradient(560px 420px at 20% 24%, rgba(56, 189, 248, 0.16), transparent 65%),
+    radial-gradient(560px 420px at 20% 24%, rgba(56, 189, 248, 0.17), transparent 65%),
     radial-gradient(620px 460px at 84% 38%, rgba(16, 185, 129, 0.16), transparent 66%),
     radial-gradient(560px 440px at 52% 86%, rgba(139, 92, 246, 0.15), transparent 68%);
-  mix-blend-mode: screen;
   will-change: transform;
 }
 
 .parallax-vignette {
   position: absolute;
   inset: 0;
-  background: radial-gradient(ellipse at 50% 45%, transparent 52%, rgba(0, 0, 0, 0.62) 100%);
+  background: radial-gradient(ellipse at 50% 45%, transparent 50%, rgba(0, 0, 0, 0.64) 100%);
 }
 
 .topbar, main.container, .disclaimer-footer {
@@ -97,23 +112,21 @@ html, body {
 .hidden { display: none !important; }
 
 /* ==========================================================================
-   UNIESIONE TAFLE I OKNA 3D WYRAŹNIE ODCINAJĄCE SIĘ OD WZORZYSTEGO TŁA
+   UNIESIONE TAFLE I OKNA 3D WYRAŹNIE ODCINAJĄCE SIĘ OD WZORZYSTEGO TŁA (0 LAGÓW GPU)
    ========================================================================== */
 .glass-slab {
   position: relative;
-  background: linear-gradient(156deg, var(--slab-top) 0%, var(--slab-bottom) 100%);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  background: linear-gradient(156deg, rgba(13, 20, 34, 0.92) 0%, rgba(6, 9, 17, 0.97) 100%);
   border: 1px solid var(--border);
   border-top: 1px solid var(--border-top-shine);
   border-radius: var(--radius);
   box-shadow:
-    0 28px 66px rgba(0, 0, 0, 0.90),
-    0 10px 26px rgba(0, 0, 0, 0.78),
-    0 0 0 1px rgba(0, 0, 0, 0.85),
+    0 20px 48px rgba(0, 0, 0, 0.86),
+    0 8px 20px rgba(0, 0, 0, 0.72),
     inset 0 1px 0 rgba(255, 255, 255, 0.16),
     inset 0 -1px 0 rgba(0, 0, 0, 0.72);
-  transition: border-color 0.2s ease, box-shadow 0.22s ease;
+  contain: layout style;
+  transition: border-color 0.18s ease;
 }
 
 .glass-slab::before {
@@ -123,29 +136,24 @@ html, body {
   border-radius: inherit;
   pointer-events: none;
   background: radial-gradient(
-    460px circle at var(--mx, 20%) var(--my, 12%),
-    rgba(147, 197, 253, 0.10),
-    transparent 58%
+    420px circle at 18% 8%,
+    rgba(147, 197, 253, 0.08),
+    transparent 56%
   );
 }
 
 .glass-slab:hover {
   border-color: var(--border-bright);
-  box-shadow:
-    0 32px 74px rgba(0, 0, 0, 0.95),
-    0 0 0 1px rgba(96, 165, 250, 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
 .glass-header-strip {
-  background: linear-gradient(148deg, rgba(13, 20, 34, 0.88), rgba(6, 9, 16, 0.95));
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: linear-gradient(148deg, rgba(13, 20, 34, 0.93), rgba(6, 9, 16, 0.97));
   border: 1px solid rgba(148, 163, 184, 0.24);
   border-top: 1px solid rgba(255, 255, 255, 0.26);
   border-radius: var(--radius);
   padding: 18px 22px;
-  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.84), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.80), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  contain: layout style;
 }
 
 /* Górny pasek nawigacji */
@@ -153,11 +161,11 @@ html, body {
   position: sticky;
   top: 0;
   z-index: 30;
-  background: rgba(4, 7, 13, 0.86);
-  backdrop-filter: blur(22px) saturate(145%);
-  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  background: rgba(4, 7, 13, 0.92);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border-bottom: 1px solid rgba(148, 163, 184, 0.24);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.78);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.72);
 }
 
 .topbar-inner {
@@ -3431,6 +3439,23 @@ html[data-kr-rim='on'] .tool-btn.active {
   box-shadow: 0 0 18px rgba(253, 224, 71, 0.26) !important;
 }
 
+.dep-macro-btn {
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition: transform 110ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.dep-macro-btn:hover {
+  transform: translateY(-2px);
+  border-color: rgba(251, 191, 36, 0.65);
+}
+
+.dep-macro-btn.is-macro-selected {
+  border-color: rgba(253, 224, 71, 0.88) !important;
+  box-shadow: 0 0 22px rgba(251, 191, 36, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
+}
+
 @media (max-width: 900px) {
   .topbar-inner {
     flex-wrap: nowrap;
@@ -3591,4 +3616,678 @@ html[data-kr-rim='on'] .tool-btn.active {
     -webkit-backdrop-filter: none !important;
     background: linear-gradient(165deg, rgba(12, 18, 32, 0.95), rgba(6, 10, 18, 0.97)) !important;
   }
+}
+
+.mobile-header-quick {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.kr-switch-pill {
+  white-space: nowrap;
+  font-weight: 700;
+}
+
+@media (max-width: 900px) {
+  .mobile-header-quick {
+    display: inline-flex;
+  }
+}
+
+/* ==========================================================================
+   JASNA KOMPOZYCJA BARW (LIGHT MODE — LODOWO-NIEBIESKIE FASETY + BIAŁE TAFLE
+   + PRZYJEMNE KRÓLEWSKO-NIEBIESKIE PRZYCISKI 3D + CIEMNY GÓRNY PASEK)
+   Motyw ciemny pozostaje w 100% nienaruszony (domyślny).
+   ========================================================================== */
+html[data-theme='light'] {
+  --void: #EAF2FD;
+  --slab-top: rgba(255, 255, 255, 0.95);
+  --slab-bottom: rgba(247, 250, 255, 0.97);
+  --border: rgba(182, 206, 242, 0.78);
+  --border-bright: rgba(59, 82, 228, 0.48);
+  --border-top-shine: rgba(255, 255, 255, 0.98);
+  --ink: #0F172A;
+  --muted: #475569;
+  --up: #059669;
+  --up-soft: rgba(16, 185, 129, 0.14);
+  --accent: #2436B8;
+  --accent-soft: rgba(36, 54, 184, 0.12);
+  --purple: #6D28D9;
+  --amber: #B45309;
+  --amber-soft: rgba(245, 158, 11, 0.16);
+  --down: #DC2626;
+  --down-soft: rgba(239, 68, 68, 0.13);
+}
+
+html[data-theme='light'] body {
+  background: #EAF2FD;
+  color: #0F172A;
+}
+
+/* Jasne, lodowo-niebieskie fasetowane tło z paraboliczną paralaksą GPU (jak na zrzucie) */
+html[data-theme='light'] .parallax-stage {
+  background: linear-gradient(155deg, #EEF4FE 0%, #DFEBFC 48%, #EBF2FE 100%);
+}
+
+html[data-theme='light'] .parallax-layer-far {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpath d='M0 0L160 160M160 0L0 160M80 0L160 80L80 160L0 80Z' stroke='rgba(92,130,214,0.14)' stroke-width='1' fill='none'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+}
+
+html[data-theme='light'] .parallax-layer-facets {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='144' viewBox='0 0 140 144'%3E%3Cg fill='none'%3E%3Cpolygon points='70,4 134,56 70,74 6,56' fill='rgba(255,255,255,0.46)'/%3E%3Cpolygon points='134,56 70,136 70,74' fill='rgba(176,204,248,0.22)'/%3E%3Cpolygon points='6,56 70,136 70,74' fill='rgba(216,232,255,0.28)'/%3E%3Cpolygon points='70,4 134,56 70,136 6,56' stroke='rgba(126,162,228,0.26)' stroke-width='1'/%3E%3Ccircle cx='124' cy='24' r='18' stroke='rgba(255,255,255,0.58)' stroke-width='1.1'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 140px 144px;
+}
+
+html[data-theme='light'] .parallax-light-layer {
+  background:
+    radial-gradient(620px 460px at 18% 22%, rgba(255, 255, 255, 0.72), transparent 64%),
+    radial-gradient(640px 480px at 84% 36%, rgba(147, 197, 253, 0.28), transparent 66%),
+    radial-gradient(560px 440px at 48% 84%, rgba(191, 219, 254, 0.34), transparent 68%);
+}
+
+html[data-theme='light'] .parallax-vignette {
+  background: radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(148, 179, 232, 0.22) 100%);
+}
+
+/* Ciemny, elegancki górny pasek nawigacji nad jasnym płótnem (sygnatura przesłanej kompozycji) */
+html[data-theme='light'] .topbar {
+  background: linear-gradient(180deg, rgba(16, 22, 34, 0.97), rgba(10, 15, 24, 0.98)) !important;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.26);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.22);
+}
+
+html[data-theme='light'] .topbar .brand-name,
+html[data-theme='light'] .topbar .nav-tab,
+html[data-theme='light'] .topbar .btn-back,
+html[data-theme='light'] .topbar .status-pill,
+html[data-theme='light'] .topbar .auth-email-btn,
+html[data-theme='light'] .topbar .auth-logout-btn {
+  color: #F8FAFC;
+}
+
+html[data-theme='light'] .topbar .brand-sub {
+  color: #94A3B8;
+}
+
+html[data-theme='light'] .topbar .btn-secondary {
+  background: linear-gradient(180deg, rgba(30, 41, 59, 0.92), rgba(15, 23, 42, 0.96)) !important;
+  border-color: rgba(148, 163, 184, 0.34) !important;
+  color: #F8FAFC !important;
+}
+
+html[data-theme='light'] .topbar .btn-back {
+  background: linear-gradient(180deg, rgba(30, 41, 59, 0.92), rgba(15, 23, 42, 0.96)) !important;
+  border-color: rgba(148, 163, 184, 0.34) !important;
+}
+
+html[data-theme='light'] .topbar .nav-tabs {
+  background: rgba(15, 23, 42, 0.85);
+  border-color: rgba(148, 163, 184, 0.24);
+}
+
+html[data-theme='light'] .topbar .nav-tab {
+  color: #CBD5E1;
+}
+
+html[data-theme='light'] .topbar .nav-tab.active {
+  background: linear-gradient(180deg, #3B52E4 0%, #2436B8 60%, #1C2B99 100%) !important;
+  border-color: rgba(147, 197, 253, 0.72) !important;
+  color: #FFFFFF !important;
+}
+
+/* Uniesione czysto białe karty i okna na jasnym fasetowanym tle */
+html[data-theme='light'] .glass-slab,
+html[data-theme='light'] .glass-header-strip,
+html[data-theme='light'] .modal-card,
+html[data-theme='light'] .fullscreen-card {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.96) 0%, rgba(248, 251, 255, 0.98) 100%) !important;
+  border: 1px solid rgba(186, 210, 246, 0.82) !important;
+  border-top: 1px solid rgba(255, 255, 255, 1) !important;
+  box-shadow:
+    0 18px 44px rgba(30, 58, 138, 0.09),
+    0 4px 14px rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
+  color: #0F172A;
+}
+
+html[data-theme='light'] .glass-slab::before {
+  background: radial-gradient(420px circle at 18% 8%, rgba(59, 130, 246, 0.06), transparent 56%);
+}
+
+/* Czytelna ciemnogranatowa typografia wewnątrz jasnych kart (nadpisuje białe inline style nagłówków) */
+html[data-theme='light'] main h1,
+html[data-theme='light'] main h2,
+html[data-theme='light'] main h3,
+html[data-theme='light'] main .pulse-value,
+html[data-theme='light'] main .coin-title,
+html[data-theme='light'] main .detail-hero-price,
+html[data-theme='light'] main .detail-stat-box strong,
+html[data-theme='light'] main .exchange-name,
+html[data-theme='light'] main .exchange-meta strong,
+html[data-theme='light'] main .portfolio-total,
+html[data-theme='light'] main .cif-item strong,
+html[data-theme='light'] main .c321-topic-link,
+html[data-theme='light'] main .dep-peer-top,
+html[data-theme='light'] main .dep-bench-nums strong,
+html[data-theme='light'] main .dep-bench-head strong,
+html[data-theme='light'] main .dep-full-compare-card strong,
+html[data-theme='light'] main .data-table td strong,
+html[data-theme='light'] main .ind-strip-title {
+  color: #0F172A !important;
+}
+
+html[data-theme='light'] main .text-up,
+html[data-theme='light'] main strong.text-up,
+html[data-theme='light'] main b.text-up {
+  color: #059669 !important;
+}
+
+html[data-theme='light'] main .text-down,
+html[data-theme='light'] main strong.text-down,
+html[data-theme='light'] main b.text-down {
+  color: #DC2626 !important;
+}
+
+html[data-theme='light'] main .text-accent,
+html[data-theme='light'] main strong.text-accent,
+html[data-theme='light'] main b.text-accent {
+  color: #2436B8 !important;
+}
+
+html[data-theme='light'] main .text-amber,
+html[data-theme='light'] main strong.text-amber,
+html[data-theme='light'] main b.text-amber,
+html[data-theme='light'] main strong[style*='FDE68A'],
+html[data-theme='light'] main b[style*='FDE68A'] {
+  color: #B45309 !important;
+}
+
+html[data-theme='light'] main strong[style*='C4B5FD'],
+html[data-theme='light'] main b[style*='C4B5FD'],
+html[data-theme='light'] main strong[style*='C084FC'] {
+  color: #6D28D9 !important;
+}
+
+html[data-theme='light'] main .ai-briefing-card strong[style*='93C5FD'] {
+  color: #1D289E !important;
+}
+
+html[data-theme='light'] main .panel-sub,
+html[data-theme='light'] main .subtitle,
+html[data-theme='light'] main .pulse-label,
+html[data-theme='light'] main .pulse-hint,
+html[data-theme='light'] main .text-muted,
+html[data-theme='light'] main .dep-peer-meta,
+html[data-theme='light'] main .dep-subhead,
+html[data-theme='light'] main .dep-bar-head,
+html[data-theme='light'] main .dep-bench-sub,
+html[data-theme='light'] main .dep-noise-strip {
+  color: #475569 !important;
+}
+
+html[data-theme='light'] main .dep-noise-strip b,
+html[data-theme='light'] main .dep-macro-btn .pulse-value {
+  color: #1D289E !important;
+}
+
+/* Przyjemne królewsko-niebieskie przyciski 3D CNC (kompozycja barw ze zrzutu) */
+html[data-theme='light'] .btn-primary,
+html[data-theme='light'] .seg-btn.active,
+html[data-theme='light'] .tool-btn.active,
+html[data-theme='light'] .ind-stretch-btn.active {
+  background: linear-gradient(180deg, #3B52E4 0%, #2436B8 58%, #1C2B99 100%) !important;
+  border-color: rgba(99, 128, 255, 0.85) !important;
+  color: #FFFFFF !important;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.44),
+    inset 0 -2.5px 0 rgba(12, 22, 86, 0.65),
+    0 10px 22px -5px rgba(36, 54, 184, 0.45),
+    0 2px 6px rgba(15, 23, 42, 0.14) !important;
+}
+
+/* Białe podniesione pigułki drugorzędne 3D (jak "02. Flebologia", "Czytaj artykuł") */
+html[data-theme='light'] main .btn-secondary,
+html[data-theme='light'] main .btn-back,
+html[data-theme='light'] main .seg-btn,
+html[data-theme='light'] main .tool-btn,
+html[data-theme='light'] main .tool-check,
+html[data-theme='light'] main .ind-stretch-btn,
+html[data-theme='light'] main .mcap-pin-chip,
+html[data-theme='light'] main .toggle-chip {
+  background: linear-gradient(180deg, #FFFFFF 0%, #F1F6FF 100%) !important;
+  border-color: rgba(182, 206, 242, 0.88) !important;
+  color: #1E293B !important;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 1),
+    inset 0 -2px 0 rgba(191, 212, 245, 0.65),
+    0 6px 14px -4px rgba(30, 58, 138, 0.14) !important;
+}
+
+html[data-theme='light'] main .btn-secondary:hover,
+html[data-theme='light'] main .seg-btn:hover,
+html[data-theme='light'] main .tool-btn:hover,
+html[data-theme='light'] main .btn-back:hover {
+  border-color: rgba(59, 82, 228, 0.52) !important;
+  color: #1D289E !important;
+}
+
+html[data-theme='light'] main .segmented {
+  background: rgba(226, 238, 255, 0.72);
+  border-color: rgba(182, 206, 242, 0.85);
+  box-shadow: inset 0 1px 3px rgba(30, 58, 138, 0.08);
+}
+
+/* Wewnętrzne pod-karty, formularze i tabele w jasnym porcelanowym tonie */
+html[data-theme='light'] main .level-box,
+html[data-theme='light'] main .top8-row,
+html[data-theme='light'] main .mcap-row,
+html[data-theme='light'] main .anomaly-col-card,
+html[data-theme='light'] main .anomaly-item-btn,
+html[data-theme='light'] main .dep-bench-card,
+html[data-theme='light'] main .dep-bench-nums > div,
+html[data-theme='light'] main .dep-hcol,
+html[data-theme='light'] main .dep-horizon-box,
+html[data-theme='light'] main .dep-noise-strip,
+html[data-theme='light'] main .dep-slider-wrap,
+html[data-theme='light'] main .tools321-bar,
+html[data-theme='light'] main .ind-strip,
+html[data-theme='light'] main .exchange-meta,
+html[data-theme='light'] main .holding-row,
+html[data-theme='light'] main .alert-row,
+html[data-theme='light'] main .macro-kpi-box,
+html[data-theme='light'] main .fib-pill,
+html[data-theme='light'] main .horizon-card,
+html[data-theme='light'] main .exit-rules-card,
+html[data-theme='light'] main .exit-cond-item,
+html[data-theme='light'] main .impact-bar-card,
+html[data-theme='light'] main .cif-item,
+html[data-theme='light'] main .c321-topics-box,
+html[data-theme='light'] main .collective-ai-side,
+html[data-theme='light'] main .ai-briefing-card,
+html[data-theme='light'] main .security-banner,
+html[data-theme='light'] main .sync-readout-bar {
+  background: linear-gradient(165deg, #F8FBFF 0%, #EEF4FE 100%) !important;
+  border-color: rgba(182, 206, 242, 0.78) !important;
+  color: #1E293B !important;
+  box-shadow: 0 4px 12px rgba(30, 58, 138, 0.05) !important;
+}
+
+html[data-theme='light'] main .top8-row.selected,
+html[data-theme='light'] main .dep-loop-btn.is-loop-active,
+html[data-theme='light'] main .dep-bridge-btn.is-bridge-active,
+html[data-theme='light'] main .dep-macro-btn.is-macro-selected {
+  background: linear-gradient(160deg, #EEF3FF 0%, #DCE8FF 100%) !important;
+  border-color: #3B52E4 !important;
+  box-shadow: 0 8px 20px rgba(36, 54, 184, 0.16) !important;
+}
+
+html[data-theme='light'] main .dep-full-compare-card {
+  background: linear-gradient(155deg, rgba(59, 82, 228, 0.10), rgba(248, 251, 255, 0.96)) !important;
+  border-color: rgba(59, 82, 228, 0.42) !important;
+}
+
+html[data-theme='light'] main .text-input,
+html[data-theme='light'] main select,
+html[data-theme='light'] main input:not([type='checkbox']):not([type='range']),
+html[data-theme='light'] main textarea {
+  background: #FFFFFF !important;
+  border-color: rgba(182, 206, 242, 0.92) !important;
+  color: #0F172A !important;
+}
+
+html[data-theme='light'] main .data-table th,
+html[data-theme='light'] main .snap-table th {
+  background: #EDF4FE !important;
+  color: #334155 !important;
+  border-bottom-color: rgba(182, 206, 242, 0.85) !important;
+}
+
+html[data-theme='light'] main .data-table td,
+html[data-theme='light'] main .snap-table td {
+  color: #1E293B !important;
+  border-bottom-color: rgba(203, 218, 245, 0.65) !important;
+}
+
+html[data-theme='light'] main .data-table tbody tr:hover {
+  background: rgba(59, 82, 228, 0.08) !important;
+}
+
+html[data-theme='light'] main .badge,
+html[data-theme='light'] main .ex-chip,
+html[data-theme='light'] main .source-chip {
+  background: #E8F0FE !important;
+  border-color: rgba(147, 179, 238, 0.72) !important;
+  color: #1E3A8A !important;
+}
+
+html[data-theme='light'] main .amp-pill {
+  background: rgba(16, 185, 129, 0.14) !important;
+  border-color: rgba(16, 185, 129, 0.45) !important;
+  color: #047857 !important;
+}
+
+html[data-theme='light'] main .dep-role-badge.role-hub {
+  background: rgba(16, 185, 129, 0.16);
+  color: #047857;
+}
+
+html[data-theme='light'] main .dep-role-badge.role-independent {
+  background: rgba(245, 158, 11, 0.18);
+  color: #92400E;
+}
+
+html[data-theme='light'] main .dep-role-badge.role-loop_core {
+  background: rgba(36, 54, 184, 0.12);
+  color: #1D289E;
+}
+
+html[data-theme='light'] main .dep-role-badge.role-redundant,
+html[data-theme='light'] main .dep-role-badge.role-support {
+  background: rgba(100, 116, 139, 0.14);
+  color: #334155;
+}
+
+/* Wykresy 3D w jasnym motywie osadzone w ostrych ciemnogranatowych ekranach dla 100% kontrastu linii 3D */
+html[data-theme='light'] .chart-scatter-wrap,
+html[data-theme='light'] .chart-mcap-wrap,
+html[data-theme='light'] .chart-quick-wrap,
+html[data-theme='light'] .chart-detail-wrap,
+html[data-theme='light'] .chart-accuracy-wrap,
+html[data-theme='light'] .chart-macro-wrap,
+html[data-theme='light'] .chart-waves-wrap,
+html[data-theme='light'] .chart-fullscreen-wrap,
+html[data-theme='light'] .ind-full-wrap,
+html[data-theme='light'] .donut-box {
+  background: linear-gradient(160deg, #0B1220 0%, #060A13 100%);
+  border-radius: 12px;
+  border: 1px solid rgba(182, 206, 242, 0.85);
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
+html[data-theme='light'] .dep3d-stage {
+  border-color: #1E293B;
+  box-shadow: 0 18px 42px rgba(30, 58, 138, 0.16);
+}
+
+html[data-theme='light'] .dep3d-stage .tool-btn {
+  background: rgba(15, 23, 42, 0.9) !important;
+  border-color: rgba(148, 163, 184, 0.35) !important;
+  color: #F8FAFC !important;
+}
+
+html[data-theme='light'] .dep3d-stage .dep3d-legend,
+html[data-theme='light'] .dep3d-stage .dep3d-tooltip {
+  color: #E2E8F0 !important;
+}
+
+html[data-theme='light'] .disclaimer-footer {
+  background: rgba(255, 255, 255, 0.82);
+  border-top-color: rgba(182, 206, 242, 0.78);
+  color: #475569;
+}
+
+html[data-theme='light'] .disclaimer-footer strong {
+  color: #0F172A;
+}
+
+/* Mobilny dolny pasek w motywie jasnym */
+html[data-theme='light'] .mobile-bottom-nav {
+  background: rgba(255, 255, 255, 0.97);
+  border-top-color: rgba(182, 206, 242, 0.85);
+  box-shadow: 0 -8px 24px rgba(30, 58, 138, 0.10);
+}
+
+html[data-theme='light'] .mobile-nav-btn {
+  color: #475569;
+}
+
+html[data-theme='light'] .mobile-nav-btn.active {
+  background: linear-gradient(180deg, #3B52E4 0%, #2436B8 100%);
+  color: #FFFFFF;
+}
+
+html[data-theme='light'] .mobile-drawer-sheet {
+  background: #FFFFFF;
+  border-color: rgba(182, 206, 242, 0.9);
+}
+
+html[data-theme='light'] .mobile-drawer-head {
+  color: #0F172A;
+}
+
+html[data-theme='light'] .mobile-drawer-tile {
+  background: #F4F8FF;
+  border-color: rgba(182, 206, 242, 0.85);
+  color: #0F172A;
+}
+
+html[data-theme='light'] .mobile-drawer-tile.active {
+  background: linear-gradient(155deg, #3B52E4, #2436B8);
+  color: #FFFFFF;
+}
+
+html[data-theme='light'] .mobile-drawer-tile.active span {
+  color: #DBEAFE;
+}
+
+/* ==========================================================================
+   WZMOCNIONA GŁĘBIA 3D — WIELOWARSTWOWE CIENIE I KIERUNKOWE GRADIENTY ŚWIETLNE
+   DLA WSZYSTKICH ELEMENTÓW GRAFICZNYCH (TRYB CIEMNY + JASNY, 100% GPU ZERO-LAG)
+   ========================================================================== */
+
+/* Tryb CIEMNY: głębokie rzeźbione tafle obsydianowe z fazą górną i dolną CNC */
+html[data-theme='dark'] .glass-slab,
+html:not([data-theme='light']) .glass-slab {
+  background: linear-gradient(155deg, rgba(24, 36, 58, 0.94) 0%, rgba(11, 17, 30, 0.96) 52%, rgba(4, 7, 15, 0.99) 100%);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-top: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow:
+    0 28px 64px -10px rgba(0, 0, 0, 0.95),
+    0 12px 26px -6px rgba(0, 0, 0, 0.86),
+    0 2px 5px rgba(0, 0, 0, 0.92),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.26),
+    inset 0 -3px 0 rgba(2, 5, 14, 0.94);
+}
+
+html[data-theme='dark'] .glass-header-strip,
+html:not([data-theme='light']) .glass-header-strip {
+  background: linear-gradient(150deg, rgba(24, 37, 62, 0.95) 0%, rgba(10, 15, 28, 0.97) 58%, rgba(4, 7, 14, 0.99) 100%);
+  border-top: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow:
+    0 24px 54px -10px rgba(0, 0, 0, 0.94),
+    0 8px 20px -4px rgba(0, 0, 0, 0.84),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -3px 0 rgba(2, 5, 14, 0.9);
+}
+
+html[data-theme='dark'] .level-box,
+html[data-theme='dark'] .top8-row,
+html[data-theme='dark'] .mcap-row,
+html[data-theme='dark'] .dep-bench-card,
+html[data-theme='dark'] .dep-hcol,
+html[data-theme='dark'] .anomaly-col-card,
+html[data-theme='dark'] .macro-kpi-box,
+html[data-theme='dark'] .fib-pill,
+html[data-theme='dark'] .horizon-card,
+html[data-theme='dark'] .ind-strip,
+html[data-theme='dark'] .tools321-bar,
+html[data-theme='dark'] .c321-topics-box,
+html[data-theme='dark'] .collective-ai-side,
+html:not([data-theme='light']) .level-box,
+html:not([data-theme='light']) .top8-row,
+html:not([data-theme='light']) .mcap-row,
+html:not([data-theme='light']) .dep-bench-card,
+html:not([data-theme='light']) .dep-hcol,
+html:not([data-theme='light']) .anomaly-col-card,
+html:not([data-theme='light']) .macro-kpi-box,
+html:not([data-theme='light']) .fib-pill,
+html:not([data-theme='light']) .horizon-card,
+html:not([data-theme='light']) .ind-strip,
+html:not([data-theme='light']) .tools321-bar {
+  background: linear-gradient(162deg, rgba(22, 34, 56, 0.86) 0%, rgba(10, 16, 29, 0.94) 60%, rgba(5, 8, 17, 0.98) 100%);
+  border-top-color: rgba(255, 255, 255, 0.22);
+  box-shadow:
+    0 14px 30px -8px rgba(0, 0, 0, 0.82),
+    0 4px 10px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -2px 0 rgba(2, 5, 14, 0.85);
+}
+
+/* Wgłębione trójwymiarowe ekrany wykresów 3D z ramką świetlną i cieniem wewnętrznym */
+.chart-scatter-wrap,
+.chart-mcap-wrap,
+.chart-quick-wrap,
+.chart-detail-wrap,
+.chart-accuracy-wrap,
+.chart-macro-wrap,
+.chart-waves-wrap,
+.chart-fullscreen-wrap,
+.ind-full-wrap {
+  border-radius: 13px;
+  background: linear-gradient(165deg, rgba(12, 19, 34, 0.96) 0%, rgba(5, 8, 16, 0.99) 100%);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 10px 28px rgba(0, 0, 0, 0.72),
+    inset 0 -1px 0 rgba(96, 165, 250, 0.18),
+    0 14px 30px -10px rgba(0, 0, 0, 0.72);
+}
+
+.dep3d-stage {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    inset 0 22px 48px rgba(0, 0, 0, 0.9),
+    0 28px 66px -10px rgba(0, 0, 0, 0.88),
+    0 8px 20px rgba(0, 0, 0, 0.68);
+}
+
+/* Tryb JASNY: lewitujące, wypukłe 3D białe tafle porcelanowe z głębokimi błękitno-kobaltowymi cieniami */
+html[data-theme='light'] .glass-slab,
+html[data-theme='light'] .glass-header-strip,
+html[data-theme='light'] .modal-card,
+html[data-theme='light'] .fullscreen-card {
+  background: linear-gradient(164deg, #FFFFFF 0%, #F7FAFF 58%, #EBF3FF 100%) !important;
+  border: 1px solid rgba(173, 200, 244, 0.88) !important;
+  border-top: 1.5px solid #FFFFFF !important;
+  box-shadow:
+    0 26px 56px -14px rgba(30, 58, 138, 0.18),
+    0 12px 24px -8px rgba(15, 23, 42, 0.10),
+    0 2px 5px rgba(30, 58, 138, 0.08),
+    inset 0 2px 0 rgba(255, 255, 255, 1),
+    inset 0 -3px 0 rgba(164, 196, 246, 0.52) !important;
+}
+
+html[data-theme='light'] main .level-box,
+html[data-theme='light'] main .top8-row,
+html[data-theme='light'] main .mcap-row,
+html[data-theme='light'] main .anomaly-col-card,
+html[data-theme='light'] main .anomaly-item-btn,
+html[data-theme='light'] main .dep-bench-card,
+html[data-theme='light'] main .dep-bench-nums > div,
+html[data-theme='light'] main .dep-hcol,
+html[data-theme='light'] main .dep-horizon-box,
+html[data-theme='light'] main .dep-noise-strip,
+html[data-theme='light'] main .tools321-bar,
+html[data-theme='light'] main .ind-strip,
+html[data-theme='light'] main .exchange-meta,
+html[data-theme='light'] main .holding-row,
+html[data-theme='light'] main .alert-row,
+html[data-theme='light'] main .macro-kpi-box,
+html[data-theme='light'] main .fib-pill,
+html[data-theme='light'] main .horizon-card,
+html[data-theme='light'] main .exit-rules-card,
+html[data-theme='light'] main .c321-topics-box,
+html[data-theme='light'] main .collective-ai-side,
+html[data-theme='light'] main .ai-briefing-card,
+html[data-theme='light'] main .security-banner {
+  background: linear-gradient(166deg, #FFFFFF 0%, #F4F8FF 56%, #E8F1FE 100%) !important;
+  border: 1px solid rgba(173, 200, 244, 0.85) !important;
+  border-top: 1px solid #FFFFFF !important;
+  box-shadow:
+    0 12px 26px -8px rgba(30, 58, 138, 0.14),
+    0 4px 10px -3px rgba(15, 23, 42, 0.07),
+    inset 0 1.5px 0 rgba(255, 255, 255, 1),
+    inset 0 -2px 0 rgba(164, 196, 246, 0.48) !important;
+}
+
+html[data-theme='light'] main .dep-macro-btn {
+  background: linear-gradient(164deg, #FFFFFF 0%, #F5F9FF 55%, #E7F0FF 100%) !important;
+  box-shadow:
+    0 18px 38px -10px rgba(30, 58, 138, 0.17),
+    0 6px 14px -4px rgba(15, 23, 42, 0.08),
+    inset 0 2px 0 rgba(255, 255, 255, 1),
+    inset 0 -3px 0 rgba(147, 184, 244, 0.62) !important;
+}
+
+html[data-theme='light'] main .dep-macro-btn:hover {
+  transform: translateY(-2.5px);
+  box-shadow:
+    0 24px 48px -10px rgba(36, 54, 184, 0.24),
+    0 8px 18px -4px rgba(15, 23, 42, 0.10),
+    inset 0 2px 0 rgba(255, 255, 255, 1),
+    inset 0 -3px 0 rgba(59, 82, 228, 0.55) !important;
+}
+
+html[data-theme='light'] .chart-scatter-wrap,
+html[data-theme='light'] .chart-mcap-wrap,
+html[data-theme='light'] .chart-quick-wrap,
+html[data-theme='light'] .chart-detail-wrap,
+html[data-theme='light'] .chart-accuracy-wrap,
+html[data-theme='light'] .chart-macro-wrap,
+html[data-theme='light'] .chart-waves-wrap,
+html[data-theme='light'] .chart-fullscreen-wrap,
+html[data-theme='light'] .ind-full-wrap,
+html[data-theme='light'] .donut-box {
+  background: linear-gradient(162deg, #0E1628 0%, #070B15 100%);
+  border: 1.5px solid rgba(164, 196, 246, 0.92);
+  box-shadow:
+    inset 0 10px 26px rgba(0, 0, 0, 0.65),
+    0 18px 38px -10px rgba(30, 58, 138, 0.24),
+    0 6px 14px -4px rgba(15, 23, 42, 0.14);
+}
+
+/* Wzmocniona faza CNC i połysk na wszystkich przyciskach głównych i pigułkach w obu motywach */
+.btn-primary,
+.seg-btn.active,
+.tool-btn.active {
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.52),
+    inset 0 -3px 0 rgba(9, 18, 68, 0.72),
+    0 12px 26px -6px rgba(37, 99, 235, 0.56),
+    0 4px 10px rgba(0, 0, 0, 0.34) !important;
+}
+
+html[data-theme='light'] .btn-primary,
+html[data-theme='light'] .seg-btn.active,
+html[data-theme='light'] .tool-btn.active,
+html[data-theme='light'] .ind-stretch-btn.active {
+  background: linear-gradient(178deg, #435CF0 0%, #2739C2 55%, #1A2894 100%) !important;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.56),
+    inset 0 -3px 0 rgba(10, 18, 76, 0.72),
+    0 14px 28px -6px rgba(36, 54, 184, 0.52),
+    0 4px 10px -2px rgba(15, 23, 42, 0.18) !important;
+}
+
+html[data-theme='light'] main .badge,
+html[data-theme='light'] main .ex-chip,
+html[data-theme='light'] main .source-chip,
+html[data-theme='light'] main .amp-pill {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 3px 8px -2px rgba(30, 58, 138, 0.14);
+}
+
+html[data-theme='dark'] .badge,
+html[data-theme='dark'] .ex-chip,
+html[data-theme='dark'] .amp-pill,
+html:not([data-theme='light']) .badge,
+html:not([data-theme='light']) .ex-chip,
+html:not([data-theme='light']) .amp-pill {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 4px 10px -2px rgba(0, 0, 0, 0.55);
 }
