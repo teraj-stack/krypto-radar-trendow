@@ -14,35 +14,56 @@ function cacheSet(key, val) {
   translationCache.set(key, val);
 }
 
-async function translateSinglePlToEn(text) {
-  const clean = String(text || '').trim();
-  if (!clean) return clean;
-  if (translationCache.has(clean)) return translationCache.get(clean);
-
-  // MyMemory ma limit ~500 znaków na zapytanie; dłuższe akapity dzielimy po zdaniach
-  if (clean.length > 440) {
-    const parts = clean.match(/[^.!?]+[.!?]*\s*/g) || [clean];
-    const translatedParts = [];
-    for (const part of parts) {
-      const p = part.trim();
-      if (!p) continue;
-      translatedParts.push(await translateSinglePlToEn(p));
+function splitIntoChunks(text, maxLen = 420) {
+  if (text.length <= maxLen) return [text];
+  const sentences = text.match(/[^.!?]+[.!?]*\s*/g) || [text];
+  const chunks = [];
+  let buf = '';
+  for (const s of sentences) {
+    const piece = s.trim();
+    if (!piece) continue;
+    if (piece.length > maxLen) {
+      if (buf) {
+        chunks.push(buf);
+        buf = '';
+      }
+      let start = 0;
+      while (start < piece.length) {
+        let end = Math.min(piece.length, start + maxLen);
+        if (end < piece.length) {
+          const sp = piece.lastIndexOf(' ', end);
+          if (sp > start + 60) end = sp;
+        }
+        const sub = piece.slice(start, end).trim();
+        if (sub) chunks.push(sub);
+        start = end;
+      }
+      continue;
     }
-    const joined = translatedParts.join(' ').trim();
-    cacheSet(clean, joined);
-    return joined;
+    const candidate = buf ? `${buf} ${piece}` : piece;
+    if (candidate.length <= maxLen) {
+      buf = candidate;
+    } else {
+      if (buf) chunks.push(buf);
+      buf = piece;
+    }
   }
+  if (buf) chunks.push(buf);
+  return chunks.length ? chunks : [text.slice(0, maxLen)];
+}
 
+async function fetchSingleChunkPlToEn(chunk) {
+  if (translationCache.has(chunk)) return translationCache.get(chunk);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 4500);
   try {
-    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=pl|en`;
+    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(chunk)}&langpair=pl|en`;
     const res = await fetch(url, {
       cache: 'no-store',
       signal: controller.signal,
       headers: { Accept: 'application/json' }
     });
-    if (!res.ok) return clean;
+    if (!res.ok) return chunk;
     const json = await res.json();
     const translated = json?.responseData?.translatedText;
     if (
@@ -52,15 +73,34 @@ async function translateSinglePlToEn(text) {
       !translated.includes('QUERY LENGTH LIMIT')
     ) {
       const out = translated.trim();
-      cacheSet(clean, out);
+      cacheSet(chunk, out);
       return out;
     }
-    return clean;
+    return chunk;
   } catch {
-    return clean;
+    return chunk;
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function translateSinglePlToEn(text) {
+  const clean = String(text || '').trim();
+  if (!clean) return clean;
+  if (translationCache.has(clean)) return translationCache.get(clean);
+
+  // Bezpieczny podział iteracyjny (0 rekurencji — brak ryzyka RangeError na tekstach bez kropek)
+  const chunks = splitIntoChunks(clean, 420);
+  if (chunks.length === 1) {
+    return fetchSingleChunkPlToEn(chunks[0]);
+  }
+  const translatedParts = [];
+  for (const chunk of chunks) {
+    translatedParts.push(await fetchSingleChunkPlToEn(chunk));
+  }
+  const joined = translatedParts.join(' ').trim();
+  cacheSet(clean, joined);
+  return joined;
 }
 
 export async function POST(request) {
