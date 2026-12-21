@@ -1994,10 +1994,201 @@ html, body {
   line-height: 1.4;
 }
 
+/* Podstrona „321 Crypto” — Podsumowanie i recenzje 20 ostatnich filmów */
+.c321-summary-hero {
+  margin-bottom: 18px;
+}
+
+.c321-hero-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.c321-topics-box {
+  background: rgba(8, 13, 24, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 13px;
+  padding: 14px 16px;
+}
+
+.c321-topic-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.c321-topic-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.c321-topic-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #F8FAFC;
+  font-size: 12.2px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+}
+
+.c321-topic-link:hover {
+  color: #60A5FA;
+  text-decoration: underline;
+}
+
+.c321-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+  padding: 12px 16px;
+}
+
+.c321-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.c321-video-card {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 16px 18px;
+}
+
+.c321-card-top {
+  display: grid;
+  grid-template-columns: 168px 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+.c321-thumb-link {
+  position: relative;
+  display: block;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  aspect-ratio: 16 / 9;
+  background: #020409;
+}
+
+.c321-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.c321-order-pill {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(2, 6, 16, 0.88);
+  border: 1px solid rgba(96, 165, 250, 0.55);
+  color: #93C5FD;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.c321-dur-pill {
+  position: absolute;
+  bottom: 6px;
+  right: 6px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(2, 6, 16, 0.88);
+  color: #F8FAFC;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.c321-video-title {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.35;
+  color: #FFFFFF;
+}
+
+.c321-video-title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.c321-video-title a:hover {
+  color: #60A5FA;
+}
+
+.c321-report-body {
+  background: rgba(8, 13, 24, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-left: 3px solid #60A5FA;
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+
+.c321-report-label {
+  display: block;
+  font-size: 10.8px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #93C5FD;
+  margin-bottom: 4px;
+}
+
+.c321-report-body p {
+  margin: 0;
+  font-size: 12.6px;
+  line-height: 1.5;
+  color: #E2E8F0;
+}
+
+.c321-takeaways {
+  font-size: 12px;
+  margin: 0;
+}
+
+.c321-chapters {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.c321-card-footer {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.c321-assets-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 /* Responsywność */
 @media (max-width: 1100px) {
   .pulse-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .grid-two-wide, .grid-two-balanced, .grid-detail-main, .accuracy-grid { grid-template-columns: 1fr; }
+  .grid-two-wide, .grid-two-balanced, .grid-detail-main, .accuracy-grid, .c321-hero-grid, .c321-cards-grid { grid-template-columns: 1fr; }
   .exchanges-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .indicators-3-grid, .chart-indicators-footer, .exit-cond-list { grid-template-columns: 1fr; }
   .horizon-cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -2005,6 +2196,7 @@ html, body {
 }
 
 @media (max-width: 680px) {
+  .c321-card-top { grid-template-columns: 1fr; }
   .topbar-inner { padding: 10px 14px; }
   .container { padding: 16px 14px 36px; }
   .pulse-strip, .backtest-kpi-grid, .alert-form-grid { grid-template-columns: 1fr; }

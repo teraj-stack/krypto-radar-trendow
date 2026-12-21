@@ -92,14 +92,21 @@ export default function KryptoRadarApp() {
   const [scaleMode, setScaleMode] = useState('linear'); // 'linear' | 'log'
   const [showFibOverlay, setShowFibOverlay] = useState(true);
   const [showAutoTrendFib, setShowAutoTrendFib] = useState(true);
-  const [showSupplyDemand, setShowSupplyDemand] = useState(true);
-  const [showParabolicSar, setShowParabolicSar] = useState(true);
-  const [showAutoElliott, setShowAutoElliott] = useState(true);
+  const [showSupplyDemand, setShowSupplyDemand] = useState(false);
+  const [showParabolicSar, setShowParabolicSar] = useState(false);
+  const [showAutoElliott, setShowAutoElliott] = useState(false);
   const [showCycleWave, setShowCycleWave] = useState(true);
   const [activeTool, setActiveTool] = useState('cursor');
   const [drawingsByCoin, setDrawingsByCoin] = useState({});
   const [pendingPoints, setPendingPoints] = useState([]);
   const [vlineLabel, setVlineLabel] = useState('FED FOMC');
+
+  // Podstrona „321 Crypto” — recenzje i krótkie raporty z ostatnich 20 filmów kanału
+  const [channel321, setChannel321] = useState(null);
+  const [channel321Loading, setChannel321Loading] = useState(false);
+  const [channel321Error, setChannel321Error] = useState('');
+  const [channel321Category, setChannel321Category] = useState('all');
+  const [channel321Query, setChannel321Query] = useState('');
 
   // Migawki i Backtest
   const [snapshotsData, setSnapshotsData] = useState(null);
@@ -184,6 +191,7 @@ export default function KryptoRadarApp() {
 
   const exchangesCanvasRef = useRef(null);
   const portfolioDonutRef = useRef(null);
+  const channel321DonutRef = useRef(null);
 
   // Wczytaj zapisane alerty i uprawnienia powiadomień przeglądarki
   useEffect(() => {
@@ -435,6 +443,24 @@ export default function KryptoRadarApp() {
     }
   }, []);
 
+  const loadChannel321 = useCallback(async (force = false) => {
+    setChannel321Loading(true);
+    setChannel321Error('');
+    try {
+      const res = await fetch(`/api/channel-321${force ? '?force=1' : ''}`, {
+        method: force ? 'POST' : 'GET',
+        cache: 'no-store'
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Nie udało się pobrać filmów 321 Crypto.');
+      setChannel321(json);
+    } catch (err) {
+      setChannel321Error(err.message || 'Błąd ładowania recenzji 321 Crypto.');
+    } finally {
+      setChannel321Loading(false);
+    }
+  }, []);
+
   const loadOverview = useCallback(
     async (force = false) => {
       setStatusText(force ? 'Odświeżanie danych…' : 'Ładowanie rynku Top 100…');
@@ -489,6 +515,7 @@ export default function KryptoRadarApp() {
   const TAB_LABELS = {
     radar: 'Radar okazji 3D',
     detail: 'Profil cenowy 3D',
+    crypto321: '321 Crypto',
     alerts: 'Backtest i Alerty',
     exchanges: '5 legalnych giełd',
     top100: 'Ranking Top 100'
@@ -626,7 +653,10 @@ export default function KryptoRadarApp() {
     if (activeTab === 'alerts') {
       loadSnapshots();
     }
-  }, [activeTab, selectedCoinId, interval, rangeDays, loadCoinDetail, loadSnapshots]);
+    if (activeTab === 'crypto321' && !channel321 && !channel321Loading) {
+      loadChannel321(false);
+    }
+  }, [activeTab, selectedCoinId, interval, rangeDays, loadCoinDetail, loadSnapshots, channel321, channel321Loading, loadChannel321]);
 
   const filteredRadarCoins = useMemo(() => {
     if (!overview?.coins) return [];
@@ -829,6 +859,20 @@ export default function KryptoRadarApp() {
       drawRadar3D(detailRadarRef.current, detail.coin.scores);
     }
 
+    if (activeTab === 'crypto321' && channel321?.overviewSummary) {
+      const sc = channel321.overviewSummary.sentimentCounts || {};
+      drawDonut3D(
+        channel321DonutRef.current,
+        [
+          { label: 'Szansa / Byczy', value: sc.bullish || 0, color: '#10B981' },
+          { label: 'Analityczny / Cykle', value: sc.neutral || 0, color: '#3B82F6' },
+          { label: 'Ostrzegawczy / Ryzyko', value: sc.cautious || 0, color: '#F59E0B' }
+        ],
+        `${channel321.overviewSummary.totalVideos}`,
+        'odcinków'
+      );
+    }
+
     if (activeTab === 'exchanges') {
       drawExchanges3DPillars(exchangesCanvasRef.current, overview.exchanges || []);
       const pf = overview.portfolio || { mode: 'disconnected', holdings: [] };
@@ -872,7 +916,8 @@ export default function KryptoRadarApp() {
     activeTool,
     currentCoinDrawings,
     pendingPoints,
-    handleCanvasPointClick
+    handleCanvasPointClick,
+    channel321
   ]);
 
   useEffect(() => {
@@ -1200,6 +1245,7 @@ export default function KryptoRadarApp() {
             {[
               ['radar', 'Radar okazji 3D'],
               ['detail', 'Profil cenowy 3D'],
+              ['crypto321', '321 Crypto'],
               ['alerts', triggeredCount ? `Backtest i Alerty (${triggeredCount})` : 'Backtest i Alerty'],
               ['exchanges', '5 legalnych giełd'],
               ['top100', 'Ranking Top 100']
@@ -2548,17 +2594,85 @@ export default function KryptoRadarApp() {
                         </div>
                       </div>
 
-                      {/* PASEK NARZĘDZI WYKRESOWYCH 321 CRYPTO (film RQdQKgRTb5Q 2:00–7:00): AUTO-NAKŁADKI + INTERAKTYWNE RYSOWANIE */}
+                      {/* PASEK NARZĘDZI WYKRESOWYCH 321 CRYPTO (film RQdQKgRTb5Q 2:00–7:00): PRESETY CZYTELNOŚCI + AUTO-NAKŁADKI + RYSOWANIE */}
                       <div className="tools321-bar" aria-label="Narzędzia analizy wykresu 321 Crypto">
                         <div className="tools321-row">
-                          <span className="tools321-heading">Auto-nakładki 321 Crypto:</span>
+                          <span className="tools321-heading">Widok wykresu:</span>
+                          <button
+                            type="button"
+                            className={`tool-btn ${
+                              showFibOverlay && showAutoTrendFib && !showSupplyDemand && !showParabolicSar && !showAutoElliott
+                                ? 'active'
+                                : ''
+                            }`}
+                            onClick={() => {
+                              setShowFibOverlay(true);
+                              setShowAutoTrendFib(true);
+                              setShowSupplyDemand(false);
+                              setShowParabolicSar(false);
+                              setShowAutoElliott(false);
+                              setShowCycleWave(true);
+                            }}
+                            title="Czytelny wykres: Cena + EMA 21 + Dywergencje na żywo + Fibonacci (Golden Pocket i Trend-Fib 3-pkt)"
+                          >
+                            ✨ Czysty + Fibonacci
+                          </button>
+                          <button
+                            type="button"
+                            className={`tool-btn ${
+                              !showFibOverlay && !showAutoTrendFib && !showSupplyDemand && !showParabolicSar && !showAutoElliott
+                                ? 'active'
+                                : ''
+                            }`}
+                            onClick={() => {
+                              setShowFibOverlay(false);
+                              setShowAutoTrendFib(false);
+                              setShowSupplyDemand(false);
+                              setShowParabolicSar(false);
+                              setShowAutoElliott(false);
+                            }}
+                            title="Minimalny wykres: tylko Cena 3D, średnia EMA 21 i wykrywane w czasie rzeczywistym dywergencje"
+                          >
+                            🎯 Tylko Cena + Dywergencje
+                          </button>
+                          <button
+                            type="button"
+                            className={`tool-btn ${
+                              showFibOverlay && showAutoTrendFib && showSupplyDemand && showParabolicSar && showAutoElliott
+                                ? 'active'
+                                : ''
+                            }`}
+                            onClick={() => {
+                              setShowFibOverlay(true);
+                              setShowAutoTrendFib(true);
+                              setShowSupplyDemand(true);
+                              setShowParabolicSar(true);
+                              setShowAutoElliott(true);
+                              setShowCycleWave(true);
+                            }}
+                            title="Wszystkie 6 nakładek z filmu 321 Crypto naraz"
+                          >
+                            🔥 Pełny 321 Crypto (6 warstw)
+                          </button>
+                        </div>
+
+                        <div className="tools321-row">
+                          <span className="tools321-heading">Warstwy (wł./wył.):</span>
+                          <label className="tool-check">
+                            <input
+                              type="checkbox"
+                              checked={showFibOverlay}
+                              onChange={(e) => setShowFibOverlay(e.target.checked)}
+                            />
+                            <span>Fibonacci Golden Pocket (0.618–0.65)</span>
+                          </label>
                           <label className="tool-check">
                             <input
                               type="checkbox"
                               checked={showAutoTrendFib}
                               onChange={(e) => setShowAutoTrendFib(e.target.checked)}
                             />
-                            <span>Trend-Fib 3-pkt (1.0–1.272)</span>
+                            <span>Fibonacci Trend-Fib 3-pkt (1.0–1.272)</span>
                           </label>
                           <label className="tool-check">
                             <input
@@ -2583,14 +2697,6 @@ export default function KryptoRadarApp() {
                               onChange={(e) => setShowAutoElliott(e.target.checked)}
                             />
                             <span>Fale Elliotta (A–E)</span>
-                          </label>
-                          <label className="tool-check">
-                            <input
-                              type="checkbox"
-                              checked={showFibOverlay}
-                              onChange={(e) => setShowFibOverlay(e.target.checked)}
-                            />
-                            <span>Golden Pocket (0.618–0.65)</span>
                           </label>
                           <label className="tool-check">
                             <input
@@ -2678,23 +2784,30 @@ export default function KryptoRadarApp() {
                         <div ref={detailTipRef} className="chart-tooltip hidden" />
                       </div>
 
-                      {/* Pasek wszystkich wykrytych dywergencji naniesionych na wykresy ceny, RSI i MACD */}
-                      {detail.divergences?.length > 0 && (
-                        <div className="sync-readout-bar" style={{ gap: 8, justifyContent: 'flex-start' }}>
-                          <strong style={{ color: '#FFFFFF', fontSize: 11.5 }}>
-                            Wykryte dywergencje na wykresach ({detail.divergences.length}):
-                          </strong>
-                          {detail.divergences.map((d) => (
-                            <span
-                              key={d.id}
-                              className={`badge ${d.direction === 'bullish' ? 'badge-up' : 'badge-down'}`}
-                              title={d.detail}
-                            >
-                              {d.shortLabel}
-                            </span>
-                          ))}
-                        </div>
-                      )}
+                      {/* Pasek wszystkich wykrytych dywergencji w czasie rzeczywistym naniesionych na wykresy ceny, RSI i MACD */}
+                      <div className="sync-readout-bar" style={{ gap: 8, justifyContent: 'flex-start' }}>
+                        <span className="badge badge-accent">● Skaner dywergencji na żywo {autoRefresh ? '(co 60s)' : ''}</span>
+                        {detail.divergences?.length > 0 ? (
+                          <>
+                            <strong style={{ color: '#FFFFFF', fontSize: 11.5 }}>
+                              Wykryte na wykresach ({detail.divergences.length}):
+                            </strong>
+                            {detail.divergences.map((d) => (
+                              <span
+                                key={d.id}
+                                className={`badge ${d.direction === 'bullish' ? 'badge-up' : 'badge-down'}`}
+                                title={d.detail}
+                              >
+                                {d.shortLabel}
+                              </span>
+                            ))}
+                          </>
+                        ) : (
+                          <span className="panel-sub" style={{ fontSize: 11.8 }}>
+                            Brak aktywnych dywergencji RSI/MACD w bieżącym oknie — skaner monitoruje nowe świece na bieżąco.
+                          </span>
+                        )}
+                      </div>
 
                       {/* Pasek zsynchronizowanego odczytu pionowego (dla najechanego dnia/godziny) */}
                       {detailHoverIdx != null && detail.candles?.[detailHoverIdx] && (
@@ -3842,6 +3955,325 @@ export default function KryptoRadarApp() {
                 </table>
               </div>
             </article>
+          </section>
+        )}
+        {/* ============================================================
+            WIDOK 6: PODSTRONA „321 CRYPTO” — RECENZJE I RAPORTY Z 20 OSTATNICH FILMÓW
+            ============================================================ */}
+        {activeTab === 'crypto321' && (
+          <section>
+            <div className="screen-back-row">
+              <button type="button" className="btn-back" onClick={handleGoBack}>
+                ← Wróć do poprzedniego widoku
+              </button>
+              <span className="panel-sub">
+                Automatyczny przegląd i krótkie raporty z 20 najnowszych odcinków kanału YouTube 321 Crypto (@321Crypto)
+              </span>
+            </div>
+
+            <div className="section-header glass-header-strip">
+              <div>
+                <h1 style={{ margin: '0 0 6px', fontSize: 23, color: '#FFFFFF' }}>
+                  321 Crypto — Recenzje i podsumowanie 20 ostatnich filmów
+                </h1>
+                <p className="section-desc">
+                  Krótkie raporty opisujące, o czym opowiadał każdy z 20 najnowszych odcinków, jakie rynki i kryptowaluty analizował twórca oraz jakie kluczowe wnioski i ostrzeżenia padły na kanale.
+                </p>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <a
+                  href="https://www.youtube.com/@321Crypto"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-secondary btn-sm"
+                >
+                  Kanał @321Crypto ↗
+                </a>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={channel321Loading}
+                  onClick={() => loadChannel321(true)}
+                >
+                  {channel321Loading ? 'Analizuję 20 filmów (AI)…' : '↻ Odśwież 20 filmów i syntezę AI'}
+                </button>
+              </div>
+            </div>
+
+            {channel321Error && (
+              <div className="gate-banner locked" style={{ marginBottom: 16 }}>
+                ⚠️ {channel321Error}
+              </div>
+            )}
+
+            {channel321Loading && !channel321 && (
+              <article className="panel glass-slab" style={{ padding: 28, textAlign: 'center' }}>
+                <strong style={{ color: '#FFFFFF', fontSize: 15 }}>
+                  Pobieram 20 najnowszych filmów z kanału 321 Crypto i przygotowuję raporty…
+                </strong>
+                <p className="panel-sub" style={{ marginTop: 6 }}>
+                  Odczytywanie opisów, rozdziałów oraz syntezy przez lokalny model Ollama llama3.1:8b.
+                </p>
+              </article>
+            )}
+
+            {channel321?.overviewSummary && (
+              <>
+                <article className="panel glass-slab c321-summary-hero">
+                  <div className="panel-head">
+                    <div>
+                      <h2>Podsumowanie zbiorcze ostatnich {channel321.overviewSummary.totalVideos} odcinków</h2>
+                      <p className="panel-sub">
+                        Zakres dat: <strong>{channel321.overviewSummary.dateRange}</strong> · Łączny czas nagrań:{' '}
+                        <strong>{channel321.overviewSummary.totalHours} godz.</strong> · Wyświetlenia:{' '}
+                        <strong>{channel321.overviewSummary.totalViews.toLocaleString('pl-PL')}</strong>
+                      </p>
+                    </div>
+                    <span className="badge badge-accent">{channel321.overviewSummary.aiModelLabel}</span>
+                  </div>
+
+                  <div className="c321-hero-grid">
+                    <div className="c321-hero-left">
+                      <div className="ai-briefing-card" style={{ marginBottom: 14 }}>
+                        <strong style={{ display: 'block', color: '#FFFFFF', marginBottom: 5 }}>
+                          Główna narracja i synteza ostatnich 20 filmów:
+                        </strong>
+                        {channel321.overviewSummary.aiExecutiveSummary}
+                      </div>
+
+                      <div className="news-visual-top" style={{ marginBottom: 0 }}>
+                        <div className="donut-box">
+                          <canvas ref={channel321DonutRef} />
+                        </div>
+                        <div className="news-summary-meta">
+                          <strong>Rozkład tonu 20 odcinków</strong>
+                          <div style={{ fontSize: 12.5, color: 'var(--muted)', display: 'flex', flexDirection: 'column', gap: 5 }}>
+                            <span>
+                              <b className="text-amber">{channel321.overviewSummary.sentimentCounts.cautious}</b> odcinków ostrzegawczych / ryzyko makro
+                            </span>
+                            <span>
+                              <b className="text-accent">{channel321.overviewSummary.sentimentCounts.neutral}</b> odcinków analitycznych / cykle i psychologia
+                            </span>
+                            <span>
+                              <b className="text-up">{channel321.overviewSummary.sentimentCounts.bullish}</b> odcinków wskazujących okazje / koniec FUD
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="c321-topics-box">
+                      <strong style={{ color: '#FFFFFF', fontSize: 13.5, display: 'block', marginBottom: 8 }}>
+                        Najczęściej omawiane tematy i kryptowaluty (kliknij, aby filtrować lub otworzyć wykres 3D)
+                      </strong>
+                      <div className="c321-topic-bars">
+                        {channel321.overviewSummary.topicRanking.slice(0, 10).map((t) => {
+                          const pct = Math.round((t.count / Math.max(1, channel321.overviewSummary.totalVideos)) * 100);
+                          return (
+                            <div key={t.key} className="c321-topic-row">
+                              <div className="c321-topic-head">
+                                <button
+                                  type="button"
+                                  className="c321-topic-link"
+                                  onClick={() => setChannel321Query(t.label.split(' / ')[0])}
+                                  title="Filtruj filmy dotyczące tego tematu"
+                                >
+                                  {t.label}
+                                </button>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                  <span className="mono panel-sub" style={{ fontSize: 11.5 }}>
+                                    {t.count}/{channel321.overviewSummary.totalVideos} filmów
+                                  </span>
+                                  {t.coinId && (
+                                    <button
+                                      type="button"
+                                      className="tool-btn"
+                                      style={{ padding: '2px 7px', fontSize: 10.5 }}
+                                      onClick={() => openProjectProfile(t.coinId)}
+                                    >
+                                      Wykres 3D
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="impact-bar-track">
+                                <div className="impact-bar-fill" style={{ width: `${Math.max(8, pct)}%` }} />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </article>
+
+                {/* Pasek filtrów kategorii i wyszukiwania po 20 recenzjach */}
+                <div className="c321-filter-bar glass-header-strip">
+                  <div className="segmented" role="group" aria-label="Filtr kategorii filmów 321 Crypto">
+                    {[
+                      ['all', `Wszystkie (${channel321.videos.length})`],
+                      ['live', `LIVE (${channel321.overviewSummary.categoryCounts.live || 0})`],
+                      ['makro', `Makro / Fed (${channel321.overviewSummary.categoryCounts.makro || 0})`],
+                      ['folia', `Folia / Ryzyka (${channel321.overviewSummary.categoryCounts.folia || 0})`],
+                      ['krypto', `Krypto (${channel321.overviewSummary.categoryCounts.krypto || 0})`],
+                      ['psychologia', `Psychologia (${channel321.overviewSummary.categoryCounts.psychologia || 0})`]
+                    ].map(([cat, lbl]) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        className={`seg-btn ${channel321Category === cat ? 'active' : ''}`}
+                        onClick={() => setChannel321Category(cat)}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <input
+                      type="search"
+                      className="text-input"
+                      style={{ minWidth: 260 }}
+                      placeholder="Szukaj wątku (np. Binance, S&P 500, Q1 2027, ENA, DCA)…"
+                      value={channel321Query}
+                      onChange={(e) => setChannel321Query(e.target.value)}
+                    />
+                    {channel321Query && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => setChannel321Query('')}
+                      >
+                        Wyczyść
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Siatka 20 kart z krótkimi raportami i recenzjami filmów */}
+                {(() => {
+                  const q = channel321Query.trim().toLowerCase();
+                  const filteredVideos = (channel321.videos || []).filter((v) => {
+                    if (channel321Category !== 'all' && v.category !== channel321Category) return false;
+                    if (!q) return true;
+                    const hay = `${v.title} ${v.shortReport} ${v.takeaways.join(' ')} ${v.mentionedAssets
+                      .map((a) => a.label)
+                      .join(' ')} ${v.chapters.join(' ')}`.toLowerCase();
+                    return hay.includes(q);
+                  });
+
+                  if (filteredVideos.length === 0) {
+                    return (
+                      <article className="panel glass-slab" style={{ padding: 24, textAlign: 'center' }}>
+                        <p className="panel-sub">
+                          Brak odcinków pasujących do filtra „{channel321Query}”. Wyczyść wyszukiwarkę, aby zobaczyć wszystkie 20 filmów.
+                        </p>
+                      </article>
+                    );
+                  }
+
+                  return (
+                    <div className="c321-cards-grid">
+                      {filteredVideos.map((v) => (
+                        <article key={v.id} className="panel glass-slab c321-video-card">
+                          <div className="c321-card-top">
+                            <a
+                              href={v.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="c321-thumb-link"
+                              title={`Otwórz na YouTube: ${v.title}`}
+                            >
+                              <img src={v.thumbnail} alt={v.title} className="c321-thumb" loading="lazy" />
+                              <span className="c321-order-pill mono">#{v.order}</span>
+                              <span className="c321-dur-pill mono">{v.durationLabel}</span>
+                            </a>
+                            <div className="c321-head-meta">
+                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
+                                <span className="badge badge-neutral">{v.categoryLabel}</span>
+                                <span
+                                  className={`badge ${
+                                    v.sentiment === 'bullish'
+                                      ? 'badge-up'
+                                      : v.sentiment === 'cautious'
+                                      ? 'badge-amber'
+                                      : 'badge-accent'
+                                  }`}
+                                >
+                                  {v.sentimentLabel}
+                                </span>
+                              </div>
+                              <h3 className="c321-video-title">
+                                <a href={v.url} target="_blank" rel="noopener noreferrer">
+                                  {v.title}
+                                </a>
+                              </h3>
+                              <div className="panel-sub mono" style={{ fontSize: 11.5, marginTop: 4 }}>
+                                {v.datePl} · {v.viewsFormatted}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="c321-report-body">
+                            <span className="c321-report-label">Recenzja / o czym był odcinek:</span>
+                            <p>{v.shortReport}</p>
+                          </div>
+
+                          {v.takeaways?.length > 0 && (
+                            <ul className="reasons-list c321-takeaways">
+                              {v.takeaways.slice(0, 3).map((t, idx) => (
+                                <li key={idx}>{t}</li>
+                              ))}
+                            </ul>
+                          )}
+
+                          {v.chapters?.length > 0 && (
+                            <div className="c321-chapters">
+                              <span className="panel-sub" style={{ fontSize: 11, fontWeight: 700 }}>
+                                Bloki odcinka:
+                              </span>{' '}
+                              <span className="panel-sub" style={{ fontSize: 11.2 }}>
+                                {v.chapters.slice(0, 6).join(' · ')}
+                              </span>
+                            </div>
+                          )}
+
+                          <div className="c321-card-footer">
+                            <div className="c321-assets-row">
+                              {v.mentionedAssets.slice(0, 7).map((a) =>
+                                a.coinId ? (
+                                  <button
+                                    key={a.key}
+                                    type="button"
+                                    className="tool-btn"
+                                    style={{ padding: '3px 8px', fontSize: 11 }}
+                                    onClick={() => openProjectProfile(a.coinId)}
+                                    title={`Otwórz ${a.label} na Profilu cenowym 3D`}
+                                  >
+                                    📈 {a.label}
+                                  </button>
+                                ) : (
+                                  <span key={a.key} className="ex-chip">
+                                    {a.label}
+                                  </span>
+                                )
+                              )}
+                            </div>
+                            <a
+                              href={v.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="btn btn-secondary btn-sm"
+                            >
+                              ▶ YouTube ↗
+                            </a>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </>
+            )}
           </section>
         )}
       </main>
