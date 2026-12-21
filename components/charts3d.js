@@ -1213,11 +1213,17 @@ export function drawPriceProfile3DChart(
       const tw = ctx.measureText(lbl).width + 10;
       const th = 15;
       let lx = Math.max(pad.left + 4, Math.min(splitX - tw - 4, (x1 + x2) / 2 - tw / 2));
-      let ly = isBull ? Math.min(pad.top + ph - th - 4, Math.max(y1, y2) + 8) : Math.max(pad.top + 4, Math.min(y1, y2) - th - 8);
-      for (const b of usedBoxes) {
-        if (!(lx + tw < b.x || lx > b.x + b.w || ly + th < b.y || ly > b.y + b.h)) {
-          ly = isBull ? Math.min(pad.top + ph - th - 2, ly + 17) : Math.max(pad.top + 2, ly - 17);
-        }
+      let ly = isBull
+        ? Math.min(pad.top + ph - th - 4, Math.max(y1, y2) + 8)
+        : Math.max(pad.top + 4, Math.min(y1, y2) - th - 8);
+      for (let tries = 0; tries < 6; tries++) {
+        const hit = usedBoxes.some(
+          (b) => !(lx + tw + 4 < b.x || lx - 4 > b.x + b.w || ly + th + 3 < b.y || ly - 3 > b.y + b.h)
+        );
+        if (!hit) break;
+        ly = isBull
+          ? Math.max(pad.top + 4, ly - 18)
+          : Math.min(pad.top + ph - th - 4, ly + 18);
       }
       usedBoxes.push({ x: lx, y: ly, w: tw, h: th });
 
@@ -1780,8 +1786,9 @@ export function drawRsi3D(canvas, rsiArr, opts = {}) {
     ctx.fill();
   }
 
-  // Zaznaczenie wykrytych dywergencji RSI bezpośrednio na wykresie RSI
+  // Zaznaczenie wykrytych dywergencji RSI bezpośrednio na wykresie RSI (odkolizyjne etykiety)
   const rsiDivs = (opts.divergences || []).filter((d) => d.indicator === 'RSI');
+  const rsiLblBoxes = [];
   rsiDivs.forEach((d) => {
     if (rsiArr[d.idx1] == null || rsiArr[d.idx2] == null) return;
     const isBull = d.direction === 'bullish';
@@ -1814,10 +1821,18 @@ export function drawRsi3D(canvas, rsiArr, opts = {}) {
       ctx.stroke();
     });
     ctx.restore();
-    ctx.fillStyle = col;
+    const txt = isBull ? '↗ Dyw. RSI ↑' : '↘ Dyw. RSI ↓';
     ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
+    const tw = ctx.measureText(txt).width + 8;
+    const cx = Math.max(pad.left + tw / 2, Math.min(pad.left + pw - tw / 2, (x1 + x2) / 2));
+    let cy = isBull ? Math.min(pad.top + ph - 3, Math.max(y1, y2) + 12) : Math.max(pad.top + 10, Math.min(y1, y2) - 6);
+    if (rsiLblBoxes.some((b) => Math.abs(cx - b.cx) < (tw + b.tw) / 2 + 4 && Math.abs(cy - b.cy) < 13)) {
+      cy = isBull ? Math.max(pad.top + 11, Math.min(y1, y2) - 7) : Math.min(pad.top + ph - 3, Math.max(y1, y2) + 12);
+    }
+    rsiLblBoxes.push({ cx, cy, tw });
+    ctx.fillStyle = col;
     ctx.textAlign = 'center';
-    ctx.fillText(isBull ? '↗ Dyw. ↑' : '↘ Dyw. ↓', (x1 + x2) / 2, isBull ? Math.min(pad.top + ph - 3, Math.max(y1, y2) + 12) : Math.max(pad.top + 10, Math.min(y1, y2) - 6));
+    ctx.fillText(txt, cx, cy);
   });
 
   attachAlignedHover(canvas, pad, pw, slots, rsiArr.length, opts.onHoverIdx);
@@ -1917,8 +1932,9 @@ export function drawMacd3D(canvas, macdArr, signalArr, histArr, opts = {}) {
     ctx.fill();
   }
 
-  // Zaznaczenie wykrytych dywergencji MACD bezpośrednio na histogramie MACD
+  // Zaznaczenie wykrytych dywergencji MACD bezpośrednio na histogramie MACD (odkolizyjne etykiety)
   const macdDivs = (opts.divergences || []).filter((d) => d.indicator === 'MACD');
+  const macdLblBoxes = [];
   macdDivs.forEach((d) => {
     if (!Number.isFinite(histArr[d.idx1]) || !Number.isFinite(histArr[d.idx2])) return;
     const isBull = d.direction === 'bullish';
@@ -1949,10 +1965,18 @@ export function drawMacd3D(canvas, macdArr, signalArr, histArr, opts = {}) {
       ctx.stroke();
     });
     ctx.restore();
-    ctx.fillStyle = col;
+    const txt = isBull ? '↗ Dyw. MACD ↑' : '↘ Dyw. MACD ↓';
     ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
+    const tw = ctx.measureText(txt).width + 8;
+    const cx = Math.max(pad.left + tw / 2, Math.min(pad.left + pw - tw / 2, (x1 + x2) / 2));
+    let cy = isBull ? Math.min(pad.top + ph - 3, Math.max(y1, y2) + 12) : Math.max(pad.top + 10, Math.min(y1, y2) - 6);
+    if (macdLblBoxes.some((b) => Math.abs(cx - b.cx) < (tw + b.tw) / 2 + 4 && Math.abs(cy - b.cy) < 13)) {
+      cy = isBull ? Math.max(pad.top + 11, Math.min(y1, y2) - 7) : Math.min(pad.top + ph - 3, Math.max(y1, y2) + 12);
+    }
+    macdLblBoxes.push({ cx, cy, tw });
+    ctx.fillStyle = col;
     ctx.textAlign = 'center';
-    ctx.fillText(isBull ? '↗ Dyw. MACD ↑' : '↘ Dyw. MACD ↓', (x1 + x2) / 2, isBull ? Math.min(pad.top + ph - 3, Math.max(y1, y2) + 12) : Math.max(pad.top + 10, Math.min(y1, y2) - 6));
+    ctx.fillText(txt, cx, cy);
   });
 
   attachAlignedHover(canvas, pad, pw, slots, histArr.length, opts.onHoverIdx);
