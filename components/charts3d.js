@@ -2053,8 +2053,19 @@ export function drawExchanges3DPillars(canvas, exchanges) {
    8. TRZY NAJSILNIEJSZE WSKAŹNIKI NA PEŁNĄ SZEROKOŚĆ Z DOKŁADNYM POKRYCIEM OSI X
       (RSI 14 · MACD 12/26/9 · ŚREDNIE KROCZĄCE EMA 9/21/50)
    ========================================================================== */
-function drawAlignedGuides(ctx, pad, pw, ph, historyLen, totalSlots, hoverIdx) {
+function drawAlignedGuides(ctx, pad, pw, ph, historyLen, totalSlots, hoverIdx, timeTicks = 5) {
   const rx = (i) => pad.left + ((i + 0.5) / Math.max(1, totalSlots)) * pw;
+  // Pionowe linie siatki czasowej zsynchronizowane 1:1 z głównym wykresem ceny
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.10)';
+  ctx.lineWidth = 1;
+  for (let i = 1; i < timeTicks; i++) {
+    const idx = Math.min(totalSlots - 1, Math.floor((i / timeTicks) * (totalSlots - 1)));
+    const gx = rx(idx);
+    ctx.beginPath();
+    ctx.moveTo(gx, pad.top);
+    ctx.lineTo(gx, pad.top + ph);
+    ctx.stroke();
+  }
   if (totalSlots > historyLen) {
     const splitX = rx(historyLen - 0.5);
     ctx.fillStyle = 'rgba(16, 185, 129, 0.05)';
@@ -2386,7 +2397,13 @@ export function drawMovingAverages3D(canvas, pricesArr, ema9Arr, ema21Arr, ema50
   const setup = setupHiDPI(canvas);
   if (!setup || !ema9Arr?.length || !ema21Arr?.length) return;
   const { ctx, width, height } = setup;
-  const pad = { top: 14, right: opts.padRight ?? DETAIL_PAD.right, bottom: 14, left: opts.padLeft ?? DETAIL_PAD.left };
+  const showTimeAxis = Boolean(opts.candles?.length);
+  const pad = {
+    top: 14,
+    right: opts.padRight ?? DETAIL_PAD.right,
+    bottom: showTimeAxis ? 26 : 14,
+    left: opts.padLeft ?? DETAIL_PAD.left
+  };
   const pw = width - pad.left - pad.right;
   const ph = height - pad.top - pad.bottom;
 
@@ -2500,6 +2517,23 @@ export function drawMovingAverages3D(canvas, pricesArr, ema9Arr, ema21Arr, ema50
     ctx.beginPath();
     ctx.arc(rx(opts.hoverIdx), ry(ema9Arr[opts.hoverIdx]), 4.5, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  // Wspólna oś czasu X na spodzie Trendu kroczącego (1:1 z głównym wykresem ceny)
+  if (showTimeAxis) {
+    const candles = opts.candles;
+    const forecast = opts.forecast || [];
+    const timeTicks = opts.interval === '1d' ? 5 : 4;
+    ctx.fillStyle = PALETTE.muted;
+    ctx.font = '500 10px "JetBrains Mono", monospace';
+    for (let i = 0; i <= timeTicks; i++) {
+      const idx = Math.min(slots - 1, Math.floor((i / timeTicks) * (slots - 1)));
+      const item = idx < candles.length ? candles[idx] : forecast[idx - candles.length];
+      if (!item) continue;
+      const label = fmtDateLabel(item.t, opts.interval || '1d');
+      ctx.textAlign = i === 0 ? 'left' : i === timeTicks ? 'right' : 'center';
+      ctx.fillText(label, i === 0 ? pad.left : i === timeTicks ? pad.left + pw : rx(idx), height - 7);
+    }
   }
   attachAlignedHover(canvas, pad, pw, slots, n, opts.onHoverIdx);
 }

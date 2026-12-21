@@ -180,6 +180,8 @@ export default function KryptoRadarApp() {
   const quickMaRef = useRef(null);
   const newsDonutRef = useRef(null);
 
+  const detailStageRef = useRef(null);
+  const quickStageRef = useRef(null);
   const detailPriceRef = useRef(null);
   const detailTipRef = useRef(null);
   const detailRsiRef = useRef(null);
@@ -847,7 +849,10 @@ export default function KryptoRadarApp() {
         totalSlots,
         hoverIdx: detailHoverIdx,
         onHoverIdx: setDetailHoverIdx,
-        divergences: detail.divergences || []
+        divergences: detail.divergences || [],
+        candles: detail.candles || [],
+        forecast: (detail.forecast || []).slice(0, forecastLen),
+        interval: detail.interval
       };
       drawRsi3D(detailRsiRef.current, ind.rsi, sharedDetailOpts);
       drawMacd3D(detailMacdRef.current, ind.macd, ind.signal, ind.histogram, sharedDetailOpts);
@@ -938,10 +943,20 @@ export default function KryptoRadarApp() {
       clearTimeout(timer);
       timer = setTimeout(() => redrawActiveCharts(), 100);
     };
+    let ro = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => {
+        clearTimeout(timer);
+        timer = setTimeout(() => redrawActiveCharts(), 50);
+      });
+      if (detailStageRef.current) ro.observe(detailStageRef.current);
+      if (quickStageRef.current) ro.observe(quickStageRef.current);
+    }
     window.addEventListener('resize', onResize);
     return () => {
       cancelAnimationFrame(f1);
       clearTimeout(timer);
+      if (ro) ro.disconnect();
       window.removeEventListener('resize', onResize);
     };
   }, [redrawActiveCharts]);
@@ -1917,180 +1932,6 @@ export default function KryptoRadarApp() {
                   )}
                 </article>
 
-                {selectedCoin && (
-                  <article className="panel glass-slab">
-                    <div className="panel-head">
-                      <div>
-                        <h2>
-                          {selectedCoin.name} ({selectedCoin.symbol}) — podgląd prognozy 3D
-                        </h2>
-                        <p className="panel-sub">
-                          {selectedCoin.prediction.signalLabel} · Pozycja kapitalizacji #{selectedCoin.rank} · ALT/BTC 7d:{' '}
-                          <b className={selectedCoin.altVsBtc7d >= 0 ? 'text-up' : 'text-down'}>
-                            {fmtPct(selectedCoin.altVsBtc7d)}
-                          </b>
-                        </p>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                        <div className="legend-inline">
-                          <span><i className="line-swatch sw-ema21" />Średnia EMA 21 (21 cen)</span>
-                          <span><i className="area-swatch sw-forecast" />Prognoza 3D</span>
-                        </div>
-                        <button
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => handleQuickAlertForCoin(selectedCoin)}
-                        >
-                          + Alert wybicia
-                        </button>
-                        <button
-                          className="btn btn-primary btn-sm"
-                          onClick={() => openProjectProfile(selectedCoin.id)}
-                        >
-                          Pełny Profil 3D + Backtest
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="quick-metrics-row">
-                      <div className="qm-box">
-                        <span>Aktualna cena</span>
-                        <strong className="mono">{fmtPrice(selectedCoin.price)}</strong>
-                      </div>
-                      <div className="qm-box">
-                        <span>Szansa w górę</span>
-                        <strong className="mono text-up">{selectedCoin.prediction.upwardChance}%</strong>
-                      </div>
-                      <div className="qm-box">
-                        <span>Amplituda w górę</span>
-                        <strong className="mono text-accent">
-                          +{selectedCoin.prediction.expectedAmplitudeMin}% – +{selectedCoin.prediction.expectedAmplitudeMax}%
-                        </strong>
-                      </div>
-                      <div className="qm-box">
-                        <span>Historia 7d max fala</span>
-                        <strong className="mono text-amber">
-                          +{selectedCoin.technical.maxUpwardSwing7dPct}%
-                        </strong>
-                      </div>
-                    </div>
-
-                    <div className="chart-wrap chart-quick-wrap">
-                      <canvas ref={quickCanvasRef} />
-                    </div>
-
-                    {/* 3 NAJSILNIEJSZE WSKAŹNIKI JEDEN POD DRUGIM NA PEŁNĄ SZEROKOŚĆ WYKRESU Z OPCJĄ ROZCIĄGANIA */}
-                    {selectedCoin.technical?.indicatorSummary && (
-                      <>
-                        <div className="ind-toolbar">
-                          <span className="panel-sub" style={{ color: '#E2E8F0', fontWeight: 600 }}>
-                            Rozciągnięcie wykresów RSI · MACD · Średnie kroczące (pełna szerokość, brak zlewania linii):
-                          </span>
-                          <div className="segmented" role="group" aria-label="Wysokość wskaźników">
-                            {[
-                              ['normal', 'Standard'],
-                              ['tall', 'Rozciągnięte'],
-                              ['max', 'Maksymalne']
-                            ].map(([sc, lbl]) => (
-                              <button
-                                key={sc}
-                                type="button"
-                                className={`seg-btn ${indicatorScale === sc ? 'active' : ''}`}
-                                onClick={() => setIndicatorScale(sc)}
-                              >
-                                {lbl}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="indicators-stack">
-                          <div className="ind-strip">
-                            <div className="ind-strip-head">
-                              <span className="ind-strip-title">
-                                1. RSI (14) — Siła popytu
-                                <strong className={`mono ${statusClass(selectedCoin.technical.indicatorSummary.rsi.status)}`}>
-                                  {quickHoverIdx != null && selectedCoin.technical.miniIndicators?.rsi?.[quickHoverIdx] != null
-                                    ? selectedCoin.technical.miniIndicators.rsi[quickHoverIdx].toFixed(1)
-                                    : selectedCoin.technical.indicatorSummary.rsi.value}
-                                </strong>
-                              </span>
-                              <span className="ind-strip-meta">
-                                {selectedCoin.technical.indicatorSummary.rsi.text}
-                                <button
-                                  type="button"
-                                  className={`ind-stretch-btn ${expandedInd.rsi ? 'active' : ''}`}
-                                  onClick={() => setExpandedInd((p) => ({ ...p, rsi: !p.rsi }))}
-                                >
-                                  {expandedInd.rsi ? 'Zwiń' : '⇕ Rozciągnij'}
-                                </button>
-                              </span>
-                            </div>
-                            <div className={getIndWrapClass('rsi', true)}>
-                              <canvas ref={quickRsiRef} />
-                            </div>
-                          </div>
-
-                          <div className="ind-strip">
-                            <div className="ind-strip-head">
-                              <span className="ind-strip-title">
-                                2. MACD (12, 26, 9)
-                                <strong className={`mono ${statusClass(selectedCoin.technical.indicatorSummary.macd.status)}`}>
-                                  {selectedCoin.technical.indicatorSummary.macd.histogramPct >= 0 ? '+' : ''}
-                                  {selectedCoin.technical.indicatorSummary.macd.histogramPct}%
-                                </strong>
-                              </span>
-                              <span className="ind-strip-meta">
-                                {selectedCoin.technical.indicatorSummary.macd.text}
-                                <button
-                                  type="button"
-                                  className={`ind-stretch-btn ${expandedInd.macd ? 'active' : ''}`}
-                                  onClick={() => setExpandedInd((p) => ({ ...p, macd: !p.macd }))}
-                                >
-                                  {expandedInd.macd ? 'Zwiń' : '⇕ Rozciągnij'}
-                                </button>
-                              </span>
-                            </div>
-                            <div className={getIndWrapClass('macd', true)}>
-                              <canvas ref={quickMacdRef} />
-                            </div>
-                          </div>
-
-                          <div className="ind-strip">
-                            <div className="ind-strip-head">
-                              <span className="ind-strip-title">
-                                3. Średnie kroczące (EMA 9 / 21 / 50)
-                                <strong className={`mono ${statusClass(selectedCoin.technical.indicatorSummary.ma?.status)}`}>
-                                  {selectedCoin.technical.indicatorSummary.ma?.spreadPct >= 0 ? '+' : ''}
-                                  {selectedCoin.technical.indicatorSummary.ma?.spreadPct ?? 0}%
-                                </strong>
-                              </span>
-                              <span className="ind-strip-meta">
-                                {selectedCoin.technical.indicatorSummary.ma?.text} · ADX {selectedCoin.technical.adx14}
-                                <button
-                                  type="button"
-                                  className={`ind-stretch-btn ${expandedInd.ma ? 'active' : ''}`}
-                                  onClick={() => setExpandedInd((p) => ({ ...p, ma: !p.ma }))}
-                                >
-                                  {expandedInd.ma ? 'Zwiń' : '⇕ Rozciągnij'}
-                                </button>
-                              </span>
-                            </div>
-                            <div className={getIndWrapClass('ma', true)}>
-                              <canvas ref={quickMaRef} />
-                            </div>
-                          </div>
-                        </div>
-                      </>
-                    )}
-
-                    <ul className="reasons-list" style={{ marginTop: 14 }}>
-                      {selectedCoin.prediction.reasons.map((r, i) => (
-                        <li key={i}>{r}</li>
-                      ))}
-                    </ul>
-                  </article>
-                )}
-
                 <article className="panel glass-slab">
                   <div className="panel-head">
                     <div>
@@ -2329,6 +2170,180 @@ export default function KryptoRadarApp() {
                 </article>
               </div>
             </div>
+
+            {/* PEŁNOSZEROKOŚCIOWY PANEL CENY PROJEKTU + ROZCIĄGNIĘTE WSKAŹNIKI RSI, MACD I TREND KROCZĄCY (100% SZEROKOŚCI) */}
+            {selectedCoin && (
+              <article ref={quickStageRef} className="panel glass-slab chart-stage-full">
+                <div className="panel-head">
+                  <div>
+                    <h2>
+                      {selectedCoin.name} ({selectedCoin.symbol}) — pełnoszerokościowy wykres ceny + RSI · MACD · Trend kroczący
+                    </h2>
+                    <p className="panel-sub">
+                      {selectedCoin.prediction.signalLabel} · Pozycja kapitalizacji #{selectedCoin.rank} · ALT/BTC 7d:{' '}
+                      <b className={selectedCoin.altVsBtc7d >= 0 ? 'text-up' : 'text-down'}>
+                        {fmtPct(selectedCoin.altVsBtc7d)}
+                      </b>
+                    </p>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <div className="legend-inline">
+                      <span><i className="line-swatch sw-ema21" />Średnia EMA 21 (21 cen)</span>
+                      <span><i className="area-swatch sw-forecast" />Prognoza 3D</span>
+                    </div>
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => handleQuickAlertForCoin(selectedCoin)}
+                    >
+                      + Alert wybicia
+                    </button>
+                    <button
+                      className="btn btn-primary btn-sm"
+                      onClick={() => openProjectProfile(selectedCoin.id)}
+                    >
+                      Pełny Profil 3D + Backtest
+                    </button>
+                  </div>
+                </div>
+
+                <div className="quick-metrics-row">
+                  <div className="qm-box">
+                    <span>Aktualna cena</span>
+                    <strong className="mono">{fmtPrice(selectedCoin.price)}</strong>
+                  </div>
+                  <div className="qm-box">
+                    <span>Szansa w górę</span>
+                    <strong className="mono text-up">{selectedCoin.prediction.upwardChance}%</strong>
+                  </div>
+                  <div className="qm-box">
+                    <span>Amplituda w górę</span>
+                    <strong className="mono text-accent">
+                      +{selectedCoin.prediction.expectedAmplitudeMin}% – +{selectedCoin.prediction.expectedAmplitudeMax}%
+                    </strong>
+                  </div>
+                  <div className="qm-box">
+                    <span>Historia 7d max fala</span>
+                    <strong className="mono text-amber">
+                      +{selectedCoin.technical.maxUpwardSwing7dPct}%
+                    </strong>
+                  </div>
+                </div>
+
+                <div className="price-and-indicators-stack">
+                  <div className="chart-wrap chart-quick-wrap">
+                    <canvas ref={quickCanvasRef} />
+                  </div>
+
+                  {selectedCoin.technical?.indicatorSummary && (
+                    <div className="indicators-stack">
+                      <div className="ind-toolbar">
+                        <span className="panel-sub" style={{ color: '#E2E8F0', fontWeight: 600 }}>
+                          Wskaźniki rozciągnięte na 100% szerokości pod wykresem ceny (wspólna oś X: RSI · MACD · Trend kroczący):
+                        </span>
+                        <div className="segmented" role="group" aria-label="Wysokość wskaźników">
+                          {[
+                            ['normal', 'Standard (176px)'],
+                            ['tall', 'Rozciągnięte (240px)'],
+                            ['max', 'Maksymalne (320px)']
+                          ].map(([sc, lbl]) => (
+                            <button
+                              key={sc}
+                              type="button"
+                              className={`seg-btn ${indicatorScale === sc ? 'active' : ''}`}
+                              onClick={() => setIndicatorScale(sc)}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="ind-strip">
+                        <div className="ind-strip-head">
+                          <span className="ind-strip-title">
+                            1. RSI (14) — Siła popytu
+                            <strong className={`mono ${statusClass(selectedCoin.technical.indicatorSummary.rsi.status)}`}>
+                              {quickHoverIdx != null && selectedCoin.technical.miniIndicators?.rsi?.[quickHoverIdx] != null
+                                ? selectedCoin.technical.miniIndicators.rsi[quickHoverIdx].toFixed(1)
+                                : selectedCoin.technical.indicatorSummary.rsi.value}
+                            </strong>
+                          </span>
+                          <span className="ind-strip-meta">
+                            {selectedCoin.technical.indicatorSummary.rsi.text}
+                            <button
+                              type="button"
+                              className={`ind-stretch-btn ${expandedInd.rsi ? 'active' : ''}`}
+                              onClick={() => setExpandedInd((p) => ({ ...p, rsi: !p.rsi }))}
+                            >
+                              {expandedInd.rsi ? 'Zwiń' : '⇕ Rozciągnij'}
+                            </button>
+                          </span>
+                        </div>
+                        <div className={getIndWrapClass('rsi', false)}>
+                          <canvas ref={quickRsiRef} />
+                        </div>
+                      </div>
+
+                      <div className="ind-strip">
+                        <div className="ind-strip-head">
+                          <span className="ind-strip-title">
+                            2. MACD (12, 26, 9) — Momentum i Histogram 3D
+                            <strong className={`mono ${statusClass(selectedCoin.technical.indicatorSummary.macd.status)}`}>
+                              {selectedCoin.technical.indicatorSummary.macd.histogramPct >= 0 ? '+' : ''}
+                              {selectedCoin.technical.indicatorSummary.macd.histogramPct}%
+                            </strong>
+                          </span>
+                          <span className="ind-strip-meta">
+                            {selectedCoin.technical.indicatorSummary.macd.text}
+                            <button
+                              type="button"
+                              className={`ind-stretch-btn ${expandedInd.macd ? 'active' : ''}`}
+                              onClick={() => setExpandedInd((p) => ({ ...p, macd: !p.macd }))}
+                            >
+                              {expandedInd.macd ? 'Zwiń' : '⇕ Rozciągnij'}
+                            </button>
+                          </span>
+                        </div>
+                        <div className={getIndWrapClass('macd', false)}>
+                          <canvas ref={quickMacdRef} />
+                        </div>
+                      </div>
+
+                      <div className="ind-strip">
+                        <div className="ind-strip-head">
+                          <span className="ind-strip-title">
+                            3. Trend kroczący (EMA 9 / EMA 21 / EMA 50)
+                            <strong className={`mono ${statusClass(selectedCoin.technical.indicatorSummary.ma?.status)}`}>
+                              {selectedCoin.technical.indicatorSummary.ma?.spreadPct >= 0 ? '+' : ''}
+                              {selectedCoin.technical.indicatorSummary.ma?.spreadPct ?? 0}%
+                            </strong>
+                          </span>
+                          <span className="ind-strip-meta">
+                            {selectedCoin.technical.indicatorSummary.ma?.text} · ADX {selectedCoin.technical.adx14}
+                            <button
+                              type="button"
+                              className={`ind-stretch-btn ${expandedInd.ma ? 'active' : ''}`}
+                              onClick={() => setExpandedInd((p) => ({ ...p, ma: !p.ma }))}
+                            >
+                              {expandedInd.ma ? 'Zwiń' : '⇕ Rozciągnij'}
+                            </button>
+                          </span>
+                        </div>
+                        <div className={getIndWrapClass('ma', false)}>
+                          <canvas ref={quickMaRef} />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <ul className="reasons-list" style={{ marginTop: 14 }}>
+                  {selectedCoin.prediction.reasons.map((r, i) => (
+                    <li key={i}>{r}</li>
+                  ))}
+                </ul>
+              </article>
+            )}
           </section>
         )}
 
@@ -2563,10 +2578,9 @@ export default function KryptoRadarApp() {
                   </div>
                 </div>
 
-                <div className="grid-detail-main">
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 24, minWidth: 0 }}>
-                    <article className="panel glass-slab">
-                      <div className="panel-head">
+                {/* PEŁNOSZEROKOŚCIOWY PANEL (100% KONTENERA): GŁÓWNY WYKRES CENY + ROZCIĄGNIĘTE POD NIM RSI, MACD I TREND KROCZĄCY */}
+                <article ref={detailStageRef} className="panel glass-slab chart-stage-full">
+                  <div className="panel-head">
                         <div>
                           <h2>
                             Profil cenowy 3D — {detail.coin.name} (
@@ -2779,103 +2793,37 @@ export default function KryptoRadarApp() {
                         )}
                       </div>
 
-                      <div className="chart-wrap chart-detail-wrap">
-                        <canvas ref={detailPriceRef} />
-                        <div ref={detailTipRef} className="chart-tooltip hidden" />
-                      </div>
-
-                      {/* Pasek wszystkich wykrytych dywergencji w czasie rzeczywistym naniesionych na wykresy ceny, RSI i MACD */}
-                      <div className="sync-readout-bar" style={{ gap: 8, justifyContent: 'flex-start' }}>
-                        <span className="badge badge-accent">● Skaner dywergencji na żywo {autoRefresh ? '(co 60s)' : ''}</span>
-                        {detail.divergences?.length > 0 ? (
-                          <>
-                            <strong style={{ color: '#FFFFFF', fontSize: 11.5 }}>
-                              Wykryte na wykresach ({detail.divergences.length}):
-                            </strong>
-                            {detail.divergences.map((d) => (
-                              <span
-                                key={d.id}
-                                className={`badge ${d.direction === 'bullish' ? 'badge-up' : 'badge-down'}`}
-                                title={d.detail}
-                              >
-                                {d.shortLabel}
-                              </span>
-                            ))}
-                          </>
-                        ) : (
-                          <span className="panel-sub" style={{ fontSize: 11.8 }}>
-                            Brak aktywnych dywergencji RSI/MACD w bieżącym oknie — skaner monitoruje nowe świece na bieżąco.
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Pasek zsynchronizowanego odczytu pionowego (dla najechanego dnia/godziny) */}
-                      {detailHoverIdx != null && detail.candles?.[detailHoverIdx] && (
-                        <div className="sync-readout-bar mono">
-                          <span>
-                            <b>
-                              {new Date(detail.candles[detailHoverIdx].t).toLocaleString('pl-PL', {
-                                day: '2-digit',
-                                month: '2-digit',
-                                ...(interval === '1d' ? {} : { hour: '2-digit', minute: '2-digit' })
-                              })}
-                            </b>
-                          </span>
-                          <span>
-                            MAX <b className="text-up">{fmtPrice(detail.candles[detailHoverIdx].h)}</b> · MIN{' '}
-                            <b className="text-down">{fmtPrice(detail.candles[detailHoverIdx].l)}</b> · Zamkn.{' '}
-                            <b>{fmtPrice(detail.candles[detailHoverIdx].c)}</b>
-                          </span>
-                          <span>
-                            RSI:{' '}
-                            <b className="text-accent">
-                              {detail.indicators?.rsi?.[detailHoverIdx] != null
-                                ? detail.indicators.rsi[detailHoverIdx].toFixed(1)
-                                : '—'}
-                            </b>
-                          </span>
-                          <span>
-                            MACD hist:{' '}
-                            <b className={(detail.indicators?.histogram?.[detailHoverIdx] ?? 0) >= 0 ? 'text-up' : 'text-down'}>
-                              {detail.indicators?.histogram?.[detailHoverIdx] != null
-                                ? detail.indicators.histogram[detailHoverIdx].toFixed(4)
-                                : '—'}
-                            </b>
-                          </span>
-                          <span>
-                            EMA 9 / 21:{' '}
-                            <b className="text-up">{fmtPrice(detail.indicators?.ema9?.[detailHoverIdx])}</b> /{' '}
-                            <b className="text-accent">{fmtPrice(detail.indicators?.ema21?.[detailHoverIdx])}</b>
-                          </span>
+                      <div className="price-and-indicators-stack">
+                        <div className="chart-wrap chart-detail-wrap">
+                          <canvas ref={detailPriceRef} />
+                          <div ref={detailTipRef} className="chart-tooltip hidden" />
                         </div>
-                      )}
 
-                      {/* 3 NAJSILNIEJSZE WSKAŹNIKI UŁOŻONE JEDEN POD DRUGIM NA PEŁNĄ SZEROKOŚĆ PROFILU CENOWEGO Z ROZCIĄGANIEM */}
-                      {detail.indicators?.summary && (
-                        <>
-                          <div className="ind-toolbar">
-                            <span className="panel-sub" style={{ color: '#E2E8F0', fontWeight: 600 }}>
-                              Rozciągnięcie wskaźników RSI · MACD · Średnie kroczące (czytelne rozdzielenie linii):
-                            </span>
-                            <div className="segmented" role="group" aria-label="Wysokość wskaźników">
-                              {[
-                                ['normal', 'Standard (136px)'],
-                                ['tall', 'Rozciągnięte (210px)'],
-                                ['max', 'Maksymalne (290px)']
-                              ].map(([sc, lbl]) => (
-                                <button
-                                  key={sc}
-                                  type="button"
-                                  className={`seg-btn ${indicatorScale === sc ? 'active' : ''}`}
-                                  onClick={() => setIndicatorScale(sc)}
-                                >
-                                  {lbl}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-
+                        {/* 3 WSKAŹNIKI BEZPOŚREDNIO POD WYKRESEM CENY — 100% SZEROKOŚCI I WSPÓLNA OŚ CZASU X */}
+                        {detail.indicators?.summary && (
                           <div className="indicators-stack">
+                            <div className="ind-toolbar">
+                              <span className="panel-sub" style={{ color: '#E2E8F0', fontWeight: 600 }}>
+                                Wskaźniki rozciągnięte na 100% szerokości pod wykresem ceny (zsynchronizowana oś X):
+                              </span>
+                              <div className="segmented" role="group" aria-label="Wysokość wskaźników">
+                                {[
+                                  ['normal', 'Standard (176px)'],
+                                  ['tall', 'Rozciągnięte (240px)'],
+                                  ['max', 'Maksymalne (320px)']
+                                ].map(([sc, lbl]) => (
+                                  <button
+                                    key={sc}
+                                    type="button"
+                                    className={`seg-btn ${indicatorScale === sc ? 'active' : ''}`}
+                                    onClick={() => setIndicatorScale(sc)}
+                                  >
+                                    {lbl}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
                             <div className="ind-strip">
                               <div className="ind-strip-head">
                                 <span className="ind-strip-title">
@@ -2930,7 +2878,7 @@ export default function KryptoRadarApp() {
                             <div className="ind-strip">
                               <div className="ind-strip-head">
                                 <span className="ind-strip-title">
-                                  3. Średnie kroczące (EMA 9 / EMA 21 / EMA 50)
+                                  3. Trend kroczący (EMA 9 / EMA 21 / EMA 50)
                                   <strong className={`mono ${statusClass(detail.indicators.summary.ma?.status)}`}>
                                     {detail.indicators.summary.ma?.spreadPct >= 0 ? '+' : ''}
                                     {detail.indicators.summary.ma?.spreadPct ?? 0}%
@@ -2985,10 +2933,77 @@ export default function KryptoRadarApp() {
                               </div>
                             )}
                           </div>
-                        </>
-                      )}
-                    </article>
+                        )}
+                      </div>
 
+                      {/* Pasek wszystkich wykrytych dywergencji w czasie rzeczywistym + odczyt celownika */}
+                      <div className="sync-readout-bar" style={{ gap: 8, justifyContent: 'flex-start' }}>
+                        <span className="badge badge-accent">● Skaner dywergencji na żywo {autoRefresh ? '(co 60s)' : ''}</span>
+                        {detail.divergences?.length > 0 ? (
+                          <>
+                            <strong style={{ color: '#FFFFFF', fontSize: 11.5 }}>
+                              Wykryte na wykresach ({detail.divergences.length}):
+                            </strong>
+                            {detail.divergences.map((d) => (
+                              <span
+                                key={d.id}
+                                className={`badge ${d.direction === 'bullish' ? 'badge-up' : 'badge-down'}`}
+                                title={d.detail}
+                              >
+                                {d.shortLabel}
+                              </span>
+                            ))}
+                          </>
+                        ) : (
+                          <span className="panel-sub" style={{ fontSize: 11.8 }}>
+                            Brak aktywnych dywergencji RSI/MACD w bieżącym oknie — skaner monitoruje nowe świece na bieżąco.
+                          </span>
+                        )}
+                      </div>
+
+                      {detailHoverIdx != null && detail.candles?.[detailHoverIdx] && (
+                        <div className="sync-readout-bar mono">
+                          <span>
+                            <b>
+                              {new Date(detail.candles[detailHoverIdx].t).toLocaleString('pl-PL', {
+                                day: '2-digit',
+                                month: '2-digit',
+                                ...(interval === '1d' ? {} : { hour: '2-digit', minute: '2-digit' })
+                              })}
+                            </b>
+                          </span>
+                          <span>
+                            MAX <b className="text-up">{fmtPrice(detail.candles[detailHoverIdx].h)}</b> · MIN{' '}
+                            <b className="text-down">{fmtPrice(detail.candles[detailHoverIdx].l)}</b> · Zamkn.{' '}
+                            <b>{fmtPrice(detail.candles[detailHoverIdx].c)}</b>
+                          </span>
+                          <span>
+                            RSI:{' '}
+                            <b className="text-accent">
+                              {detail.indicators?.rsi?.[detailHoverIdx] != null
+                                ? detail.indicators.rsi[detailHoverIdx].toFixed(1)
+                                : '—'}
+                            </b>
+                          </span>
+                          <span>
+                            MACD hist:{' '}
+                            <b className={(detail.indicators?.histogram?.[detailHoverIdx] ?? 0) >= 0 ? 'text-up' : 'text-down'}>
+                              {detail.indicators?.histogram?.[detailHoverIdx] != null
+                                ? detail.indicators.histogram[detailHoverIdx].toFixed(4)
+                                : '—'}
+                            </b>
+                          </span>
+                          <span>
+                            EMA 9 / 21:{' '}
+                            <b className="text-up">{fmtPrice(detail.indicators?.ema9?.[detailHoverIdx])}</b> /{' '}
+                            <b className="text-accent">{fmtPrice(detail.indicators?.ema21?.[detailHoverIdx])}</b>
+                          </span>
+                        </div>
+                      )}
+                </article>
+
+                <div className="grid-detail-main">
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 24, minWidth: 0 }}>
                     {/* NARZĘDZIA „SZYBKI START” (321 CRYPTO): FIBONACCI GOLDEN POCKET, SFP, DYWERGENCJA RSI I PLAN RISK/REWARD (R:R) */}
                     {detail.szybkiStart && (
                       <article className="panel glass-slab">
