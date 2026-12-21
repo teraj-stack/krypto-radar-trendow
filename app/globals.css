@@ -2678,58 +2678,197 @@ html[data-kr-rim='on'] .tool-btn.active {
     font-size: 13.5px;
   }
   .topbar-inner {
-    padding: 9px 12px;
-    gap: 8px;
+    padding: 7px 10px;
+    gap: 6px;
+  }
+  .brand {
+    gap: 7px;
   }
   .brand-mark {
-    width: 34px;
-    height: 34px;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    flex-shrink: 0;
   }
   .brand-name {
-    font-size: 15px;
+    font-size: 13.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .brand-sub {
     display: none;
+  }
+  .topbar .btn-back {
+    padding: 5px 8px;
+    font-size: 11px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .topbar .btn-back-hint {
+    display: none;
+  }
+  .mobile-header-quick {
+    gap: 4px;
+  }
+  .mobile-header-quick .kr-switch-pill {
+    padding: 5px 7px;
+    font-size: 11px;
+    min-height: 30px;
+  }
+  .mobile-menu-trigger {
+    padding: 5px 9px;
+    font-size: 11.5px;
+    min-height: 30px;
   }
   .nav-tab {
     padding: 8px 12px;
     font-size: 12px;
   }
   .container {
-    padding: 14px 10px 36px;
+    padding: 12px 10px 44px;
+    max-width: 100vw;
+    overflow-x: clip;
+  }
+  main.container > section,
+  .panel,
+  .glass-slab,
+  .glass-header-strip,
+  .c321-video-card,
+  .c321-hero-grid > *,
+  .collective-ai-grid > *,
+  .accuracy-grid > *,
+  .grid-two-wide > *,
+  .grid-two-balanced > *,
+  .grid-detail-main > *,
+  .dep-main-grid > *,
+  .pulse-strip > *,
+  .dep-kpi-grid > * {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
   }
   .panel {
-    padding: 14px 12px;
+    padding: 13px 11px;
     border-radius: 14px;
+    overflow-x: clip;
   }
   .glass-header-strip {
-    padding: 14px 12px;
+    padding: 12px 11px;
     border-radius: 14px;
   }
+  .screen-back-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
   .section-header {
-    gap: 12px;
-    margin-bottom: 16px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin-bottom: 14px;
   }
   .section-header h1 {
-    font-size: 19px;
+    font-size: 18px;
+    line-height: 1.25;
   }
   .panel-head {
-    gap: 10px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
     margin-bottom: 10px;
   }
+  .panel-head h1 {
+    font-size: 17.5px !important;
+    line-height: 1.25;
+  }
   .panel-head h2 {
-    font-size: 15px;
+    font-size: 15px !important;
+    line-height: 1.3;
+  }
+  .tts-card-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .tts-controls-row {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .channel-switcher-strip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .channel-switcher-strip::-webkit-scrollbar {
+    display: none;
+  }
+  .channel-switcher-strip .btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding: 6px 10px;
+    font-size: 11.5px;
+  }
+  .c321-thumb-link {
+    width: 100% !important;
+    max-width: 100% !important;
+    aspect-ratio: 16 / 9;
+    height: auto !important;
+  }
+  .c321-thumb {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .c321-card-footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .c321-card-footer > div:last-child {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .c321-card-footer > div:last-child > * {
+    flex: 1;
+    justify-content: center;
+    text-align: center;
+  }
+  .c321-report-body p,
+  .c321-takeaways li,
+  .ai-briefing-card,
+  .section-desc,
+  .panel-sub {
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
   .pulse-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-    margin-bottom: 16px;
+    gap: 8px;
+    margin-bottom: 14px;
   }
   .pulse-item {
-    padding: 12px;
+    padding: 11px 10px;
   }
   .pulse-value {
-    font-size: 17px;
+    font-size: 15.5px;
+  }
+  .macro-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px;
+  }
+  .streak-pills,
+  .weights-chip-row,
+  .channel-quick-strip {
+    gap: 6px;
+  }
+  .badge {
+    max-width: 100%;
+    white-space: normal;
+    line-height: 1.3;
   }
   .backtest-kpi-grid,
   .alert-form-grid,
@@ -3545,14 +3684,17 @@ html[data-kr-rim='on'] .tool-btn.active {
   .mobile-drawer-sheet {
     width: 100%;
     max-width: 480px;
+    max-height: 84dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
     border-radius: 20px 20px 14px 14px;
-    padding: 12px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+    padding: 12px 14px calc(18px + env(safe-area-inset-bottom, 0px));
     background: linear-gradient(170deg, rgba(16, 24, 42, 0.99), rgba(6, 10, 18, 0.99));
     border: 1px solid rgba(148, 163, 184, 0.34);
     box-shadow: 0 -16px 46px rgba(0, 0, 0, 0.88);
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 11px;
   }
   .mobile-drawer-handle {
     width: 42px;
@@ -3602,22 +3744,60 @@ html[data-kr-rim='on'] .tool-btn.active {
   }
   /* Odsunięcie dolnego widżetu dźwięków i stopki ponad dolny pasek mobilny */
   #krHapticWidget {
-    bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px)) !important;
+    left: 8px !important;
+    max-width: calc(100vw - 16px) !important;
+  }
+  #krHapticWidget .kr-haptic-pill {
+    padding: 5px 9px !important;
+    font-size: 10.5px !important;
+  }
+  #krHapticWidget .kr-haptic-panel {
+    width: calc(100vw - 20px) !important;
+    max-width: 340px !important;
+    max-height: 60dvh !important;
+    overflow-y: auto !important;
   }
   .disclaimer-footer {
-    padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(138px + env(safe-area-inset-bottom, 0px));
   }
 }
 
-/* Odciążenie GPU telefonów: wyłączenie ciężkiego backdrop-filter: blur(22px) na taflach szkła */
+/* Odciążenie GPU telefonów (wyłącznie w motywie ciemnym, żeby nie nadpisywać trybu jasnego) */
 @media (max-width: 768px) {
-  .glass-slab,
-  .topbar,
-  .kr-haptic-panel,
-  .kr-haptic-pill {
+  html:not([data-theme='light']) .glass-slab,
+  html:not([data-theme='light']) .topbar,
+  html:not([data-theme='light']) .kr-haptic-panel,
+  html:not([data-theme='light']) .kr-haptic-pill {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
     background: linear-gradient(165deg, rgba(12, 18, 32, 0.95), rgba(6, 10, 18, 0.97)) !important;
+  }
+  html[data-theme='light'] .glass-slab,
+  html[data-theme='light'] .topbar,
+  html[data-theme='light'] .kr-haptic-panel,
+  html[data-theme='light'] .kr-haptic-pill {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  html[data-theme='light'] .mobile-drawer-sheet {
+    background: linear-gradient(170deg, #FFFFFF 0%, #EEF4FE 100%) !important;
+    border-color: rgba(173, 200, 244, 0.9) !important;
+  }
+  html[data-theme='light'] .mobile-drawer-head {
+    color: #0F172A !important;
+  }
+  html[data-theme='light'] .mobile-drawer-tile {
+    background: #FFFFFF !important;
+    border-color: rgba(182, 206, 242, 0.85) !important;
+    color: #0F172A !important;
+  }
+  html[data-theme='light'] .mobile-drawer-tile span {
+    color: #475569 !important;
+  }
+  html[data-theme='light'] .mobile-drawer-tile.active {
+    background: linear-gradient(160deg, #EEF3FF 0%, #DCE8FF 100%) !important;
+    border-color: #3B52E4 !important;
   }
 }
 
@@ -4014,15 +4194,74 @@ html[data-theme='light'] main .exit-cond-item,
 html[data-theme='light'] main .impact-bar-card,
 html[data-theme='light'] main .cif-item,
 html[data-theme='light'] main .c321-topics-box,
+html[data-theme='light'] main .c321-report-body,
+html[data-theme='light'] main .c321-chapters,
 html[data-theme='light'] main .collective-ai-side,
 html[data-theme='light'] main .ai-agent-box,
 html[data-theme='light'] main .ai-briefing-card,
 html[data-theme='light'] main .security-banner,
-html[data-theme='light'] main .sync-readout-bar {
+html[data-theme='light'] main .sync-readout-bar,
+html[data-theme='light'] main .news-item,
+html[data-theme='light'] main .qm-box,
+html[data-theme='light'] main .ind-toolbar,
+html[data-theme='light'] main .div-scan-bar,
+html[data-theme='light'] main .div-otp-preview-pill,
+html[data-theme='light'] main .email-preview-box,
+html[data-theme='light'] main .tool-hint-pill,
+html[data-theme='light'] main .tool-label-input,
+html[data-theme='light'] main .mcap-rank-badge,
+html[data-theme='light'] main .dep-gpu-pill,
+html[data-theme='light'] .top8-hover-popover,
+html[data-theme='light'] .hover-fact-box,
+html[data-theme='light'] .hover-news-item {
   background: linear-gradient(165deg, #F8FBFF 0%, #EEF4FE 100%) !important;
-  border-color: rgba(182, 206, 242, 0.78) !important;
+  border-color: rgba(182, 206, 242, 0.84) !important;
   color: #1E293B !important;
-  box-shadow: 0 4px 12px rgba(30, 58, 138, 0.05) !important;
+  box-shadow: 0 4px 12px rgba(30, 58, 138, 0.06) !important;
+}
+
+html[data-theme='light'] main .impact-bar-track,
+html[data-theme='light'] main .dep-bar-track {
+  background: #DCE8FA !important;
+  border-color: rgba(164, 194, 240, 0.65) !important;
+}
+
+html[data-theme='light'] main .icon-close,
+html[data-theme='light'] .modal-card .icon-close,
+html[data-theme='light'] .mobile-drawer-head .icon-close {
+  background: #EDF3FC !important;
+  border-color: rgba(164, 194, 240, 0.78) !important;
+  color: #0F172A !important;
+}
+
+html[data-theme='light'] main .horizon-card.best,
+html[data-theme='light'] main .exit-cond-item.support4h,
+html[data-theme='light'] main .mcap-row.is-top8 {
+  background: linear-gradient(160deg, #EEF4FF 0%, #DCE8FF 100%) !important;
+  border-color: rgba(59, 82, 228, 0.45) !important;
+  color: #0F172A !important;
+}
+
+html[data-theme='light'] main .alert-row.triggered {
+  background: linear-gradient(160deg, #ECFDF5 0%, #D1FAE5 100%) !important;
+  border-color: rgba(16, 185, 129, 0.45) !important;
+  color: #064E3B !important;
+}
+
+html[data-theme='light'] .top8-hover-popover strong,
+html[data-theme='light'] .hover-fact-box strong,
+html[data-theme='light'] .hover-news-item strong,
+html[data-theme='light'] main .news-item a,
+html[data-theme='light'] main .news-item strong,
+html[data-theme='light'] main .qm-box strong,
+html[data-theme='light'] main .email-preview-box strong {
+  color: #0F172A !important;
+}
+
+html[data-theme='light'] .top8-hover-popover,
+html[data-theme='light'] .hover-fact-box,
+html[data-theme='light'] .hover-news-item {
+  box-shadow: 0 22px 48px rgba(15, 23, 42, 0.2) !important;
 }
 
 html[data-theme='light'] main .reasons-list li,
