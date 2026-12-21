@@ -5161,9 +5161,13 @@ export default function KryptoRadarApp() {
                       <div>
                         <h2>Podsumowanie zbiorcze ostatnich {chData.overviewSummary.totalVideos} odcinków</h2>
                         <p className="panel-sub">
-                          Zakres dat: <strong>{chData.overviewSummary.dateRange}</strong> · Łączny czas nagrań:{' '}
-                          <strong>{chData.overviewSummary.totalHours} godz.</strong> · Wyświetlenia:{' '}
-                          <strong>{chData.overviewSummary.totalViews.toLocaleString('pl-PL')}</strong>
+                          Zakres dat: <strong>{chData.overviewSummary.dateRange}</strong>
+                          {chData.overviewSummary.totalHours > 0 && (
+                            <>
+                              {' '}· Łączny czas nagrań: <strong>{chData.overviewSummary.totalHours} godz.</strong>
+                            </>
+                          )}{' '}
+                          · Wyświetlenia: <strong>{chData.overviewSummary.totalViews.toLocaleString('pl-PL')}</strong>
                         </p>
                       </div>
                       <span className="badge badge-accent">{chData.overviewSummary.aiModelLabel}</span>
